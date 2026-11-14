@@ -10,7 +10,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT / "surmai-travel"
-OUTPUT = ROOT.parent / "dist" / "surmai-travel-0.1.1.zip"
+VERSION = json.loads((SOURCE / "plugin.json").read_text(encoding="utf-8"))["version"]
+OUTPUT = ROOT.parent / "dist" / f"surmai-travel-{VERSION}.zip"
 
 def build():
     for name in ("plugin",):

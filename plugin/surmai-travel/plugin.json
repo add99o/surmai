@@ -1,20 +1,31 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "surmai-travel",
-  "version": "0.1.1",
-  "description": "Read your self-hosted Surmai trips, review recorded expenses, and prepare itinerary changes for approval in Surmai.",
-  "author": {"name": "Adnan Oudeh", "email": "adnanoudeh68@gmail.com"},
-  "keywords": ["surmai", "travel", "itinerary", "expenses"],
+  "version": "0.2.0",
+  "description": "Create and manage private Surmai trips and itineraries, review saved expenses, and optionally prepare changes for approval.",
+  "author": {
+    "name": "Adnan Oudeh",
+    "email": "adnanoudeh68@gmail.com"
+  },
+  "keywords": [
+    "surmai",
+    "travel",
+    "itinerary",
+    "expenses"
+  ],
   "extensions": {
     "com.openai": {
       "apps": "./.app.json",
       "interface": {
         "displayName": "Surmai Travel",
         "shortDescription": "Your trips and itinerary",
-        "longDescription": "Read trips, activities, lodging, transportation, expenses, and attachment metadata from your private Surmai instance. Prepare itinerary proposals with a preview and a link to approve them in Surmai. Access follows the linked Surmai user's permissions. Does not purchase travel, download attachment contents, or edit expenses.",
+        "longDescription": "Create trips and directly edit trip names, dates, destinations, notes, budgets, activities, lodging, and transportation through your linked Surmai account. Optional itinerary proposals support review before saving. Direct writes enforce account permissions, reject stale revisions, and require confirmation for itinerary deletions. Read expenses and attachment metadata. Does not book travel, change sharing, edit expenses, or upload/download attachments.",
         "developerName": "Adnan Oudeh",
         "category": "Travel",
-        "capabilities": ["Read", "Write"],
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
         "logo": "./assets/icon.png",
         "composerIcon": "./assets/icon.png",
         "defaultPrompt": [
