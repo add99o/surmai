@@ -1,64 +1,89 @@
-# Surmai MCP deployment preparation
+# Surmai MCP behind an OpenAI Secure MCP Tunnel
 
-This is an illustrative override for the **existing** Surmai service, not a
-second stack or a complete compose file. Confirm all variable names against the
-finished implementation before use. The example identity is fictitious; keep
-the real subject-to-normal-user-ID mapping out of Git and shared logs. A
-successful Auth0 login alone must not grant access to an unmapped identity.
+Surmai serves MCP on a second port that stays inside the Compose network. A
+tunnel client in the same project connects outward to OpenAI and forwards calls
+to it with a static bearer token. Nothing new is published on the host or the
+reverse proxy.
+
+The listener accepts connections on every interface of the container. Any other
+container on a network that `surmai` joins can reach it, though it still needs the
+token. If `surmai` shares a network with other services, such as a reverse proxy,
+consider that exposure. Do not use host networking, which would open the port on
+the host.
+
+[`compose.override.example.yaml`](compose.override.example.yaml) shows what to add
+to the **existing** Surmai stack. It is not a complete stack and holds
+placeholders only. Never start a second Surmai against the same data directory.
+
+## Read this before updating the image
+
+The settings of the earlier public OAuth version are no longer enough. An image
+with this change that starts with `SURMAI_MCP_ENABLED=true` but without
+`SURMAI_MCP_TOKEN`, `SURMAI_MCP_USER_ID` and `SURMAI_MCP_APP_URL` **refuses to
+start**, which takes the web app down with it. The process can exit with status 0,
+so an `on-failure` restart policy will not retry it. Change the stack settings in
+the same redeploy that pulls the new image, and turn off anything that updates the
+image automatically until then.
+
+The earlier version ignores the new variables, and this one ignores the old ones.
+With both sets present either image starts, so add the new variables first and
+remove the old ones after verification.
 
 ## Before cutover
 
-1. Verify the implementation and its security tests, then build a same-repo PR
-   image from the exact commit. The existing workflow publishes a PR-specific
-   tag. Confirm its successful build, pullability on linux/amd64, and registry
-   digest; use the digest in the override. Do not dispatch the main/manual
-   workflow just to build this: it also publishes `latest`, which production
-   currently uses.
-2. Record the running container's exact image ID and repository digest and
-   preserve a locally available copy or other verified pullable reference to
-   that exact image. A mutable `latest` tag is not a rollback artifact. Preserve
-   the existing stack configuration privately because it may contain secrets.
-3. Confirm the actual service key, volume source and mount destination, port,
-   network, restart policy, and proxy route from the existing configuration.
-   Dockhand's live stack listing showed one running Surmai container and a
-   9497:8080 port mapping; the data source and proxy route were not established.
-   Do not expose environment values while inspecting it.
-4. Create and verify a consistent backup of the entire PocketBase data
-   directory, including uploaded files, using its supported backup facility or
-   a coordinated offline snapshot. A plain copy of an active SQLite database
-   is not sufficient evidence of a consistent backup. Establish a restore
-   procedure and account for any writes since the backup before cutover.
-   Dockhand's stack listing does not establish that a backup feature is
-   available; verify the chosen method in the live environment.
-5. Verify the public reverse proxy already routes the required discovery and
-   `/mcp` requests to the existing app, including methods and authorization
-   headers. Preserve its other routes and TLS configuration. Confirm the real
-   subject mapping privately and enter it through the deployment's existing
-   configuration mechanism.
+1. Record the running image's repository digest, and keep that image available.
+   A mutable `latest` tag is not a rollback artifact.
+2. Make a consistent backup of the whole PocketBase data directory, including
+   uploaded files, and check the database copies' integrity. A plain copy of an
+   active SQLite database is not sufficient.
+3. Create a tunnel and a restricted runtime key for it in the OpenAI platform.
+4. Generate a random token, for example `openssl rand -hex 32`.
+5. Save the token and runtime key as secret variables of the stack. Keep them,
+   and the real user record ID, out of Git and logs.
 
-## Cutover and verification
+The token is part of the `surmai` container's environment, so anything that
+prints container configuration will show it, including the logs some
+auto-updaters keep. If that matters, exclude the service from automatic updates
+and rotate the token after any such exposure.
 
-Apply only the equivalent image and MCP environment changes to the existing
-service, preserving all existing settings, data mounts and project identity.
-The template must use the actual service key, and Dockhand's support for
-multiple compose files must be confirmed before attempting to use it directly;
-otherwise make the corresponding minimal edits in the existing stack. Never
-start another PocketBase instance against the same live data directory.
+## Cutover
 
-After deployment, verify the running image digest, application health and
-ordinary signed-in Surmai behavior. Check unauthenticated MCP discovery and
-rejection, then complete a real OAuth connection as the mapped normal user;
-verify permitted reads, scoped writes, denial for missing scope and unmapped
-identities, and that data access follows that user's existing permissions.
-Avoid logging tokens, identity mappings, or trip data. A healthy container or
-successful OAuth login alone is not proof that the MCP workflow works.
+- Add the `SURMAI_MCP_*` settings and the `tunnel-client` service from the example.
+- Remove `SURMAI_MCP_PUBLIC_URL`, `SURMAI_MCP_AUTH0_ISSUER` and
+  `SURMAI_MCP_IDENTITY_MAP`.
+- Remove `OPENAI_API_KEY` unless something else needs it. It served the removed
+  in-app trip assistant; booking import takes its key from Surmai's settings page.
+- Preserve existing data mounts, ports, other settings and the project name.
+
+The removed trip assistant's `trip_assistant_messages` and
+`trip_assistant_proposals` collections stay in an existing database with their
+history. A migration restricts them to superusers. Delete them from the admin
+interface only if you no longer want that history.
+
+## Verification
+
+1. The application is healthy and ordinary signed-in use works.
+2. The log shows `MCP listener started`.
+3. The public site no longer serves MCP or OAuth discovery: `POST /mcp` and
+   `/.well-known/oauth-protected-resource` do not reach an MCP server.
+4. The tunnel client reports ready.
+5. In ChatGPT, create an app on the tunnel with authentication set to none, then
+   check `get_profile` returns the intended user and a trip read works. Try a
+   write on a throwaway trip.
+
+A healthy container alone is not proof that the MCP workflow works.
+
+## Rotating or revoking access
+
+Change `SURMAI_MCP_TOKEN` and redeploy both services. To cut access immediately,
+stop the tunnel client or delete the tunnel.
 
 ## Rollback
 
-If checks fail, restore the prior stack settings and exact prior image reference
-and redeploy the existing service against the same data mount. Verify the image,
-normal application access and data. Do not remove volumes. Image rollback does
-not undo database migrations or writes: assess compatibility before rollout;
-restore the verified backup only if necessary and after accounting for data
-created since it was taken. Keep the backup and prior image until verification
-is complete.
+Restore the prior stack settings together with the prior image digest and redeploy
+against the same data mount. The migration that restricts the old assistant
+collections stays applied. The earlier image's assistant reads them through its
+own routes and is unaffected; only direct collection API access stays limited to
+superusers. Do not remove volumes and do not run `migrate down`.
+Restore the backup only if necessary, after accounting for data created since it
+was taken.

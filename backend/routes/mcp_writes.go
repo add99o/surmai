@@ -46,17 +46,14 @@ type mcpUpdateTripInput struct {
 	Fields           mcpTripFields `json:"fields"`
 }
 type mcpUpdateItineraryInput struct {
-	TripID           string            `json:"trip_id"`
-	ExpectedRevision string            `json:"expected_revision"`
-	Changes          []assistantChange `json:"changes"`
-	ConfirmDeletions bool              `json:"confirm_deletions,omitempty"`
+	TripID           string      `json:"trip_id"`
+	ExpectedRevision string      `json:"expected_revision"`
+	Changes          []mcpChange `json:"changes"`
+	ConfirmDeletions bool        `json:"confirm_deletions,omitempty"`
 }
 
-func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, identity mcpIdentity) {
-	mcp.AddTool(server, mcpTool("create_trip", "Create a trip owned by the linked user. Requires name, start_date and end_date (YYYY-MM-DD). Optional description, notes, destinations and budget. Does not book travel. After an uncertain result, list trips before retrying to avoid duplicates.", false), func(ctx context.Context, req *mcp.CallToolRequest, in mcpCreateTripInput) (*mcp.CallToolResult, mcpOutput, error) {
-		if err := mcpRequireWrite(identity); err != nil {
-			return nil, nil, err
-		}
+func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, user *core.Record) {
+	mcp.AddTool(server, mcpTool("create_trip", "Create a trip owned by the connected user. Requires name, start_date and end_date (YYYY-MM-DD). Optional description, notes, destinations and budget. Does not book travel. After an uncertain result, list trips before retrying to avoid duplicates.", false), func(ctx context.Context, req *mcp.CallToolRequest, in mcpCreateTripInput) (*mcp.CallToolResult, mcpOutput, error) {
 		var record *core.Record
 		err := app.RunInTransaction(func(tx core.App) error {
 			c, err := tx.FindCollectionByNameOrId("trips")
@@ -64,11 +61,11 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, iden
 				return err
 			}
 			record = core.NewRecord(c)
-			record.Set("ownerId", identity.user.Id)
+			record.Set("ownerId", user.Id)
 			if err := mcpSetTripFields(record, in.Fields); err != nil {
 				return err
 			}
-			if !mcpCanCreate(tx, identity.user, record) {
+			if !mcpCanCreate(tx, user, record) {
 				return errors.New("trip creation is not permitted for this user")
 			}
 			return tx.Save(record)
@@ -79,13 +76,10 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, iden
 		return nil, mcpWrittenTrip(config, record), nil
 	})
 	mcp.AddTool(server, mcpTool("update_trip", "Directly update a saved trip's name, dates, description, notes, destinations or budget. Read get_trip_itinerary first and supply trip_revision. Omitted fields are preserved. Empty description/notes or destination list clears them. Ownership and access permissions cannot be changed.", false), func(ctx context.Context, req *mcp.CallToolRequest, in mcpUpdateTripInput) (*mcp.CallToolResult, mcpOutput, error) {
-		if err := mcpRequireWrite(identity); err != nil {
-			return nil, nil, err
-		}
 		var record *core.Record
 		err := app.RunInTransaction(func(tx core.App) error {
 			var err error
-			record, err = mcpAccessibleTrip(tx, identity.user, in.TripID, true)
+			record, err = mcpAccessibleTrip(tx, user, in.TripID, true)
 			if err != nil {
 				return err
 			}
@@ -95,7 +89,7 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, iden
 			if err := mcpSetTripFields(record, in.Fields); err != nil {
 				return err
 			}
-			allowed, err := tx.CanAccessRecord(record, &core.RequestInfo{Auth: identity.user, Method: "PATCH", Body: record.PublicExport()}, record.Collection().UpdateRule)
+			allowed, err := tx.CanAccessRecord(record, &core.RequestInfo{Auth: user, Method: "PATCH", Body: record.PublicExport()}, record.Collection().UpdateRule)
 			if err != nil || !allowed {
 				return errors.New("trip update is not permitted for this user")
 			}
@@ -106,25 +100,12 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, iden
 		}
 		return nil, mcpWrittenTrip(config, record), nil
 	})
-	tool := mcpTool("update_itinerary", "Directly apply 1 to 25 activity, lodging or transportation creates, updates or deletes atomically. Read get_trip_itinerary first and supply itinerary_revision. Obtain user confirmation before deletions and set confirm_deletions=true only then. Return value applied=true means records were saved. Use propose_itinerary_changes instead when a preview is requested.", false)
+	tool := mcpTool("update_itinerary", "Directly apply 1 to 25 activity, lodging or transportation creates, updates or deletes atomically. Read get_trip_itinerary first and supply itinerary_revision. Obtain user confirmation before deletions and set confirm_deletions=true only then. Return value applied=true means records were saved.", false)
 	destructive := true
 	tool.Annotations.DestructiveHint = &destructive
-	schema := mcpProposalSchema()
-	props := schema["properties"].(map[string]any)
-	delete(props, "title")
-	delete(props, "summary")
-	props["expected_revision"] = map[string]any{"type": "string", "minLength": 1}
-	props["confirm_deletions"] = map[string]any{"type": "boolean"}
-	schema["required"] = []string{"trip_id", "expected_revision", "changes"}
-	tool.InputSchema = schema
+	tool.InputSchema = mcpItinerarySchema()
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in mcpUpdateItineraryInput) (*mcp.CallToolResult, mcpOutput, error) {
-		if err := mcpRequireWrite(identity); err != nil {
-			return nil, nil, err
-		}
-		if len(in.Changes) < 1 || len(in.Changes) > 25 {
-			return nil, nil, errors.New("provide 1 to 25 changes")
-		}
-		if err := validateProposalArguments(assistantProposalArguments{Changes: in.Changes}); err != nil {
+		if err := mcpValidateChanges(in.Changes); err != nil {
 			return nil, nil, err
 		}
 		for _, c := range in.Changes {
@@ -134,29 +115,29 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, iden
 		}
 		var output mcpOutput
 		err := app.RunInTransaction(func(tx core.App) error {
-			trip, err := mcpAccessibleTrip(tx, identity.user, in.TripID, true)
+			trip, err := mcpAccessibleTrip(tx, user, in.TripID, true)
 			if err != nil {
 				return err
 			}
-			revision, err := mcpItineraryRevision(tx, identity.user, trip)
+			revision, err := mcpItineraryRevision(tx, user, trip)
 			if err != nil {
 				return err
 			}
 			if in.ExpectedRevision == "" || in.ExpectedRevision != revision {
 				return errors.New("itinerary changed; read get_trip_itinerary again before updating")
 			}
-			if _, err := mcpProposalBaseline(tx, identity.user, trip, in.Changes); err != nil {
+			if err := mcpAuthorizeChanges(tx, user, trip, in.Changes); err != nil {
 				return err
 			}
 			changes := []map[string]any{}
 			for _, c := range in.Changes {
-				saved, err := applyAssistantChange(tx, trip.Id, c)
+				saved, err := mcpApplyChange(tx, trip.Id, c)
 				if err != nil {
 					return err
 				}
 				changes = append(changes, saved)
 			}
-			revision, err = mcpItineraryRevision(tx, identity.user, trip)
+			revision, err = mcpItineraryRevision(tx, user, trip)
 			if err != nil {
 				return err
 			}
@@ -167,12 +148,6 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, iden
 	})
 }
 
-func mcpRequireWrite(identity mcpIdentity) error {
-	if !identity.scopes["surmai:write"] {
-		return errors.New("surmai:write is required; reconnect with write permission")
-	}
-	return nil
-}
 func mcpWrittenTrip(config *MCPConfig, r *core.Record) mcpOutput {
 	return mcpOutput{"applied": true, "trip": mcpRecordFields(r, "name", "description", "notes", "startDate", "endDate", "destinations", "budget"), "trip_revision": mcpRecordHash(r), "url": mcpTripURL(config, r.Id)}
 }

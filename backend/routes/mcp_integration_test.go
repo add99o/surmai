@@ -63,11 +63,6 @@ func TestMCPIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	proposalsCollection := core.NewBaseCollection("trip_assistant_proposals")
-	proposalsCollection.Fields.Add(&core.RelationField{Name: "trip", CollectionId: trips.Id, MaxSelect: 1}, &core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1}, &core.TextField{Name: "status"}, &core.TextField{Name: "actionType"}, &core.TextField{Name: "summary"}, &core.JSONField{Name: "changes"}, &core.JSONField{Name: "preview"}, &core.JSONField{Name: "sources"}, &core.JSONField{Name: "sdkInterruptions"}, &core.TextField{Name: "sdkState"}, &core.JSONField{Name: "result"}, &core.TextField{Name: "error"}, &core.DateField{Name: "expiresAt"})
-	if err := app.Save(proposalsCollection); err != nil {
-		t.Fatal(err)
-	}
 	trip := core.NewRecord(trips)
 	trip.Set("name", "Test trip")
 	trip.Set("ownerId", owner.Id)
@@ -77,10 +72,9 @@ func TestMCPIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	config := &MCPConfig{PublicURL: "https://example.test/mcp"}
-	connect := func(user *core.Record, write bool) *mcp.ClientSession {
-		identity := mcpIdentity{user: user, scopes: map[string]bool{"surmai:read": true, "surmai:write": write}}
-		h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return newSurmaiMCPServer(app, config, identity) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	config := &MCPConfig{AppURL: "https://example.test"}
+	connect := func(user *core.Record) *mcp.ClientSession {
+		h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return newSurmaiMCPServer(app, config, user) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 		srv := httptest.NewServer(h)
 		t.Cleanup(srv.Close)
 		session, err := mcp.NewClient(&mcp.Implementation{Name: "integration-test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
@@ -90,12 +84,12 @@ func TestMCPIntegration(t *testing.T) {
 		t.Cleanup(func() { _ = session.Close() })
 		return session
 	}
-	ownerClient, readClient, outsiderClient := connect(owner, true), connect(owner, false), connect(outsider, true)
+	ownerClient, outsiderClient := connect(owner), connect(outsider)
 	tools, err := ownerClient.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]bool{"get_profile": true, "list_trips": true, "get_trip_itinerary": true, "list_expenses": true, "list_attachments": true, "propose_itinerary_changes": true, "get_proposal": true, "create_trip": true, "update_trip": true, "update_itinerary": true}
+	expected := map[string]bool{"get_profile": true, "list_trips": true, "get_trip_itinerary": true, "list_expenses": true, "list_attachments": true, "create_trip": true, "update_trip": true, "update_itinerary": true}
 	if len(tools.Tools) != len(expected) {
 		t.Fatalf("unexpected tool count: %d", len(tools.Tools))
 	}
@@ -143,75 +137,7 @@ func TestMCPIntegration(t *testing.T) {
 	if r := call(outsiderClient, "get_trip_itinerary", map[string]any{"trip_id": trip.Id}); !r.IsError {
 		t.Fatal("outsider read should fail")
 	}
-	change := map[string]any{"operation": "create", "entity_type": "activity", "fields": map[string]any{"name": "Museum", "start_time": "2026-01-02T10:00:00Z"}}
-	proposalArgs := map[string]any{"trip_id": trip.Id, "title": "Museum", "summary": "Add visit", "changes": []any{change}}
-	if r := call(readClient, "propose_itinerary_changes", proposalArgs); !r.IsError {
-		t.Fatal("read-only user proposed a write")
-	}
-	if r := call(ownerClient, "propose_itinerary_changes", proposalArgs); r.IsError {
-		t.Fatalf("proposal: %+v content=%+v", r, r.Content[0].(*mcp.TextContent))
-	}
-	if n, err := app.CountRecords("activities"); err != nil || n != 0 {
-		t.Fatalf("proposal wrote activity: %d %v", n, err)
-	}
-	proposals, err := app.FindAllRecords("trip_assistant_proposals")
-	if err != nil || len(proposals) != 1 {
-		t.Fatalf("proposals: %d %v", len(proposals), err)
-	}
-	proposal := proposals[0]
-	if _, err := approveMCPProposal(app, trip, owner.Id, proposal); err != nil {
-		t.Fatalf("approve: %v", err)
-	}
-	if n, err := app.CountRecords("activities"); err != nil || n != 1 {
-		t.Fatalf("approval activities: %d %v", n, err)
-	}
-	if _, err := approveMCPProposal(app, trip, owner.Id, proposal); err == nil {
-		t.Fatal("second approval succeeded")
-	}
-	if r := call(ownerClient, "propose_itinerary_changes", proposalArgs); r.IsError {
-		t.Fatalf("stale proposal: %+v", r.Content[0].(*mcp.TextContent))
-	}
-	proposals, err = app.FindAllRecords("trip_assistant_proposals")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var pending *core.Record
-	for _, p := range proposals {
-		if p.GetString("status") == "pending" {
-			pending = p
-		}
-	}
-	if pending == nil {
-		t.Fatal("missing pending proposal")
-	}
-	trip.Set("name", "Changed trip")
-	if err := app.Save(trip); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := approveMCPProposal(app, trip, owner.Id, pending); err == nil {
-		t.Fatal("stale approval succeeded")
-	}
 	duplicate := map[string]any{"operation": "create", "entity_type": "activity", "fields": map[string]any{"name": "Duplicate", "start_time": "2026-01-02T10:00:00Z"}}
-	batch := map[string]any{"trip_id": trip.Id, "title": "Batch", "summary": "Two conflicting changes", "changes": []any{duplicate, duplicate}}
-	if r := call(ownerClient, "propose_itinerary_changes", batch); r.IsError {
-		t.Fatalf("batch proposal: %+v", r.Content[0].(*mcp.TextContent))
-	}
-	proposals, err = app.FindAllRecords("trip_assistant_proposals")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range proposals {
-		if p.GetString("summary") == "Two conflicting changes" {
-			pending = p
-		}
-	}
-	if _, err := approveMCPProposal(app, trip, owner.Id, pending); err == nil {
-		t.Fatal("duplicate batch succeeded")
-	}
-	if n, err := app.CountRecords("activities"); err != nil || n != 1 {
-		t.Fatalf("batch was not atomic: %d %v", n, err)
-	}
-
 	// Exercise direct writes through the real MCP SDK, not just helper calls.
 	decode := func(result *mcp.CallToolResult) map[string]any {
 		var data map[string]any
@@ -221,9 +147,6 @@ func TestMCPIntegration(t *testing.T) {
 		return data
 	}
 	newTrip := map[string]any{"fields": map[string]any{"name": "Winter trip", "start_date": "2027-01-01", "end_date": "2027-01-03", "notes": "Keep this", "destinations": []any{map[string]any{"name": "Honolulu", "timezone": "Pacific/Honolulu"}}, "budget": map[string]any{"value": 2500, "currency": "USD"}}}
-	if !call(readClient, "create_trip", newTrip).IsError {
-		t.Fatal("read scope created a trip")
-	}
 	created := decode(call(ownerClient, "create_trip", newTrip))
 	newID := created["trip"].(map[string]any)["id"].(string)
 	saved, err := app.FindRecordById("trips", newID)
@@ -238,10 +161,8 @@ func TestMCPIntegration(t *testing.T) {
 	}
 	current := read()
 	update := map[string]any{"trip_id": newID, "expected_revision": current["trip_revision"], "fields": map[string]any{"name": "Renamed"}}
-	for _, client := range []*mcp.ClientSession{readClient, outsiderClient} {
-		if !call(client, "update_trip", update).IsError {
-			t.Fatal("unauthorized trip update")
-		}
+	if !call(outsiderClient, "update_trip", update).IsError {
+		t.Fatal("unauthorized trip update")
 	}
 	decode(call(ownerClient, "update_trip", update))
 	if !call(ownerClient, "update_trip", update).IsError {
@@ -258,10 +179,8 @@ func TestMCPIntegration(t *testing.T) {
 	}
 	current = read()
 	direct := map[string]any{"trip_id": newID, "expected_revision": current["itinerary_revision"], "changes": []any{map[string]any{"operation": "create", "entity_type": "activity", "fields": map[string]any{"name": "Beach", "start_time": "2027-01-02T10:00:00-10:00"}}}}
-	for _, client := range []*mcp.ClientSession{readClient, outsiderClient} {
-		if !call(client, "update_itinerary", direct).IsError {
-			t.Fatal("unauthorized itinerary update")
-		}
+	if !call(outsiderClient, "update_itinerary", direct).IsError {
+		t.Fatal("unauthorized itinerary update")
 	}
 	done := decode(call(ownerClient, "update_itinerary", direct))
 	activityID := done["changes"].([]any)[0].(map[string]any)["record_id"].(string)
