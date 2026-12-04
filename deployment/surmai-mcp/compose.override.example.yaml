@@ -1,11 +1,42 @@
-# Merge with the existing production compose project only after confirming the
-# service key below matches that project. This is not a standalone stack.
+# Additions to the existing Surmai Compose project. Not a standalone stack: keep
+# the existing image, ports, volumes and settings of the surmai service.
 services:
-  REPLACE_WITH_EXISTING_SERVICE_KEY:
-    image: ghcr.io/add99o/surmai@sha256:REPLACE_WITH_VERIFIED_DIGEST
+  surmai:
     environment:
       SURMAI_MCP_ENABLED: "true"
-      SURMAI_MCP_PUBLIC_URL: "https://trip.oudeh.net/mcp"
-      SURMAI_MCP_AUTH0_ISSUER: "https://dev-4avss4sz4ka4rqo3.us.auth0.com/"
-      # Example only: supply the actual mapping privately in the deployment.
-      SURMAI_MCP_IDENTITY_MAP: '{"auth0|EXAMPLE_SUBJECT":"EXAMPLE_POCKETBASE_USER_ID"}'
+      SURMAI_MCP_APP_URL: "https://surmai.example.com"
+      SURMAI_MCP_USER_ID: "REPLACE_WITH_USER_RECORD_ID"
+      SURMAI_MCP_TOKEN: ${SURMAI_MCP_TOKEN:?set a random token of at least 32 characters}
+    # Do not publish port 8081.
+
+  tunnel-client:
+    image: ghcr.io/openai/tunnel-client:v0.0.22
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf 'Bearer %s' "$$(cat /run/secrets/surmai_mcp_token)" > /run/surmai/authorization
+        exec /usr/bin/tunnel-client run "$$@"
+      - tunnel-client
+      - --control-plane.api-key=file:/run/secrets/openai_api_key
+      - --control-plane.tunnel-id=REPLACE_WITH_TUNNEL_ID
+      - --mcp.server-url=http://surmai:8081/mcp
+      - --mcp.extra-headers
+      - "Authorization: file:/run/surmai/authorization"
+      - --mcp.oauth-discovery=disabled
+      - --log.level=info
+      - --log.format=json
+    restart: unless-stopped
+    depends_on:
+      - surmai
+    tmpfs:
+      - /run/surmai:mode=0700
+    secrets:
+      - openai_api_key
+      - surmai_mcp_token
+
+secrets:
+  openai_api_key:
+    environment: SURMAI_TUNNEL_OPENAI_API_KEY
+  surmai_mcp_token:
+    environment: SURMAI_MCP_TOKEN

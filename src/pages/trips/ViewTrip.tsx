@@ -10,7 +10,6 @@ import dayjs from 'dayjs';
 import { useSurmaiContext } from '../../app/useSurmaiContext.ts';
 import { Header } from '../../components/nav/Header.tsx';
 import { TripAttachments } from '../../components/trip/attachments/TripAttachments.tsx';
-import { TripAssistant } from '../../components/trip/assistant/TripAssistant.tsx';
 import { ExpensesPanel } from '../../components/trip/expenses/ExpensesPanel.tsx';
 import { ItineraryView } from '../../components/trip/itinerary/ItineraryView.tsx';
 import { TripNotes } from '../../components/trip/notes/TripNotes.tsx';
@@ -81,13 +80,12 @@ export const ViewTrip = () => {
     key: `offline-cache-timestamp-${tripId}`,
   });
 
-  const canUseAssistant = !!trip?.canUpdate;
-
   const tabs = [
     {
       key: 'organization',
       value: t('organization', 'Organization'),
     },
+
     {
       key: 'itinerary',
       value: t('itinerary', 'Itinerary'),
@@ -104,14 +102,6 @@ export const ViewTrip = () => {
       key: 'notes',
       value: t('notes', 'Notes'),
     },
-    ...(canUseAssistant
-      ? [
-          {
-            key: 'assistant',
-            value: t('assistant_tab', 'AI Assistant'),
-          },
-        ]
-      : []),
   ];
 
   const { hash } = useLocation();
@@ -195,11 +185,7 @@ export const ViewTrip = () => {
         </Alert>
       )}
 
-      <Tabs
-        value={activeTab}
-        onChange={(tabValue) => setActiveTab(tabValue || 'organization')}
-        keepMounted={false}
-      >
+      <Tabs value={activeTab} onChange={(tabValue) => setActiveTab(tabValue || 'organization')} keepMounted={false}>
         <TabsList tabs={tabs} changeTabFn={setActiveTab} activeTab={activeTab} />
         <Tabs.Panel value="organization">
           <OrganizationTab
@@ -234,11 +220,6 @@ export const ViewTrip = () => {
         <Tabs.Panel value="notes">
           <TripNotes refetch={refetchTrip} trip={trip} />
         </Tabs.Panel>
-        {trip && canUseAssistant && (
-          <Tabs.Panel value="assistant">
-            <TripAssistant trip={trip} />
-          </Tabs.Panel>
-        )}
       </Tabs>
     </Container>
   );

@@ -5,7 +5,7 @@ description: Find and read trips, itineraries, activities, lodging, transportati
 
 Use Surmai MCP tools to answer from the user's saved travel records.
 
-1. Use `get_profile` when the connected identity is unclear. Never ask the user to paste a password or OAuth token. An unmapped identity needs administrator account linking; do not guess an account or switch to a superuser.
+1. Use `get_profile` when the connected account is unclear. The connection always acts as one Surmai user chosen in the server configuration. If that is not the expected account, say the configuration needs changing. Never ask the user to paste a password or token.
 2. Call `list_trips` and paginate with its `next_offset` while `has_more` is true. Select a trip by its returned ID. If the request is ambiguous, ask one short question using the returned trip names.
 3. Call `get_trip_itinerary` for the selected trip. Include the returned Surmai link with your answer. Distinguish saved facts from suggestions and missing information.
 4. Stored timestamps represent local wall-clock values despite UTC-shaped serialization. Interpret them using destination timezone metadata. Do not shift them again as actual UTC instants. Ask if the applicable timezone is unclear.

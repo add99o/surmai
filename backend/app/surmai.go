@@ -24,22 +24,9 @@ type SurmaiApp struct {
 }
 
 func (surmai *SurmaiApp) BindRoutes() {
+	surmai.bindMCP()
 
 	surmai.Pb.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		mcpConfig, err := R.MCPConfigFromEnv()
-		if err != nil {
-			return err
-		}
-		if mcpConfig != nil {
-			handler := R.NewMCPHandler(se.App, mcpConfig)
-			// Method-specific patterns coexist with the GET static-file catch-all.
-			for _, method := range []string{"GET", "POST", "DELETE", "OPTIONS"} {
-				se.Router.Route(method, "/mcp", func(e *core.RequestEvent) error { handler.ServeHTTP(e.Response, e.Request); return nil })
-			}
-			metadata := func(e *core.RequestEvent) error { return e.JSON(200, R.MCPResourceMetadata(mcpConfig)) }
-			se.Router.GET("/.well-known/oauth-protected-resource/mcp", metadata)
-			se.Router.GET("/.well-known/oauth-protected-resource", metadata)
-		}
 
 		se.Router.POST("/impersonate", R.ImpersonateAction).Bind(apis.RequireSuperuserAuth())
 
@@ -81,14 +68,6 @@ func (surmai *SurmaiApp) BindRoutes() {
 		tripRoutes.POST("/save-transportation", R.SaveTransportation)
 		tripRoutes.POST("/save-lodging", R.SaveLodging)
 		tripRoutes.POST("/save-activity", R.SaveActivity)
-		tripRoutes.POST("/assistant", R.TripAssistant)
-		tripRoutes.POST("/assistant/stream", R.TripAssistantStream)
-		tripRoutes.GET("/assistant/messages", R.ListTripAssistantMessages)
-		tripRoutes.POST("/assistant/messages", R.CreateTripAssistantMessage)
-		tripRoutes.DELETE("/assistant/messages", R.ClearTripAssistantMessages)
-		tripRoutes.GET("/assistant/proposals", R.ListAssistantProposals)
-		tripRoutes.POST("/assistant/proposals/{proposalId}/decision", R.AssistantProposalDecision)
-		tripRoutes.POST("/assistant/proposals/{proposalId}/retry", R.RetryAssistantProposal)
 
 		// General Utility Routes
 		se.Router.GET("/api/surmai/flight-route/{flightNumber}",
