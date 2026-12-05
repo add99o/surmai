@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "surmai-travel",
-  "version": "0.3.1",
+  "name": "dev-6b1357d5e50081918911d877e4445e30",
+  "version": "1.0.1",
   "description": "Create and manage private Surmai trips and itineraries, and review saved expenses.",
   "author": {
     "name": "Adnan Oudeh",
@@ -17,7 +17,7 @@
     "com.openai": {
       "apps": "./.app.json",
       "interface": {
-        "displayName": "Surmai Travel",
+        "displayName": "Surmai",
         "shortDescription": "Your trips and itinerary",
         "longDescription": "Create trips and directly edit trip names, dates, destinations, notes, budgets, activities, lodging, and transportation as your Surmai user. Writes save immediately, enforce account permissions, reject stale revisions, and require confirmation for itinerary deletions. Read expenses and attachment metadata. Does not book travel, change sharing, edit expenses, or upload/download attachments.",
         "developerName": "Adnan Oudeh",
