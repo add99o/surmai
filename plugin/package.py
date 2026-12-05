@@ -21,7 +21,11 @@ def build():
         jsonschema.validate(data, schema)
     manifest = json.loads((SOURCE / "plugin.json").read_text())
     interface = manifest["extensions"]["com.openai"]["interface"]
-    assert manifest["name"] == SOURCE.name
+    name = manifest["name"]
+    # ChatGPT names the plugin it creates for an app after the app's ID, and only
+    # accepts uploads that keep that name.
+    apps = json.loads((SOURCE / ".app.json").read_text(encoding="utf-8"))["apps"]
+    assert name == "dev-" + apps["surmai"]["id"].removeprefix("asdk_app_")
     assert len(interface["shortDescription"]) <= 30
     for field in ("logo", "composerIcon"):
         target = (SOURCE / interface[field]).resolve()
@@ -39,12 +43,11 @@ def build():
     OUTPUT.parent.mkdir(exist_ok=True)
     with zipfile.ZipFile(OUTPUT, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in files:
-            archive.write(path, path.relative_to(SOURCE.parent).as_posix())
+            archive.write(path, f"{name}/{path.relative_to(SOURCE).as_posix()}")
     with zipfile.ZipFile(OUTPUT) as archive:
         assert archive.testzip() is None
-        assert set(archive.namelist()) == {p.relative_to(SOURCE.parent).as_posix() for p in files}
-        for name in ("plugin",):
-            assert json.loads(archive.read(f"surmai-travel/{name}.json"))
+        assert set(archive.namelist()) == {f"{name}/{p.relative_to(SOURCE).as_posix()}" for p in files}
+        assert json.loads(archive.read(f"{name}/plugin.json"))["name"] == name
     print(f"Validated {len(skills)} skills and {len(files)} files: {OUTPUT}")
 
 if __name__ == "__main__":

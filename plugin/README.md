@@ -53,5 +53,10 @@ on the tunnel with authentication set to none, since the tunnel client supplies 
 token. If the app is ever recreated, replace the ID there, raise the version and
 rebuild the package.
 
+ChatGPT creates a plugin for the app, named `dev-` plus the app ID's suffix. An
+upload only updates it if `name` in both manifests stays that value and the
+version is higher than the one there. The plugin's Edit page, Advanced tab, shows
+both.
+
 See `deployment/surmai-mcp/README.md` for deployment and rollback. Do not claim
 the plugin is connected until a real read through the tunnel succeeds.
