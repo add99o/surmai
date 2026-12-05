@@ -1,8 +1,9 @@
 name: Tests
+# Pushes to main and tags run this through docker-build.yaml, which publishes
+# only after it passes.
 on:
-  push:
-    branches: [ "main" ]
   pull_request:
+  workflow_call:
 
 # Every job here checks out the repository and uploads artifacts; neither needs
 # write access to anything.

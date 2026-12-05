@@ -20,7 +20,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Pull requests run the tests through test.yaml itself and only publish their
+  # own pr- tag, so their image build does not wait.
+  tests:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/test.yaml
+
   build:
+    needs: tests
+    # Spelled out because a skipped or cancelled test job must not count as a
+    # pass anywhere but on a pull request.
+    if: >-
+      !cancelled() && (needs.tests.result == 'success' ||
+      (github.event_name == 'pull_request' && needs.tests.result == 'skipped'))
     runs-on: ubuntu-latest
 
     steps:
@@ -40,7 +52,7 @@ jobs:
         with:
           images: ghcr.io/add99o/surmai
           tags: |
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=sha,format=short
 
       - name: Log in to the Container registry
