@@ -42,12 +42,16 @@ approval. No tool calls another AI API. Expense edits, sharing changes,
 entire-trip deletion and attachment operations are excluded, and traveller
 profile and passport fields are not exported.
 
+Trip `start_date` and `end_date` are calendar days in the timezone saved in the
+configured user's Surmai profile, matching how the web app stores them. Without
+one, reads assume UTC and writes that set a date are refused.
+
 ## Package
 
-The package binds a ChatGPT app through `.app.json`. The ID there still belongs to
-the earlier public OAuth connection. After creating the tunnel app in ChatGPT
-(authentication: none, since the tunnel client supplies the token), replace the ID
-and rebuild the package.
+The package binds a ChatGPT app through `.app.json`. The app is created in ChatGPT
+on the tunnel with authentication set to none, since the tunnel client supplies the
+token. If the app is ever recreated, replace the ID there, raise the version and
+rebuild the package.
 
 See `deployment/surmai-mcp/README.md` for deployment and rollback. Do not claim
 the plugin is connected until a real read through the tunnel succeeds.

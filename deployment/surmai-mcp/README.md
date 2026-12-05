@@ -38,13 +38,14 @@ remove the old ones after verification.
    active SQLite database is not sufficient.
 3. Create a tunnel and a restricted runtime key for it in the OpenAI platform.
 4. Generate a random token, for example `openssl rand -hex 32`.
-5. Save the token and runtime key as secret variables of the stack. Keep them,
-   and the real user record ID, out of Git and logs.
+5. Save the token and runtime key as secret variables of the stack, and the tunnel
+   ID as a normal one. Keep the token, the key and the real user record ID out of
+   Git and logs.
 
-The token is part of the `surmai` container's environment, so anything that
-prints container configuration will show it, including the logs some
-auto-updaters keep. If that matters, exclude the service from automatic updates
-and rotate the token after any such exposure.
+The token and the runtime key are part of the containers' environment, so anything
+that prints container configuration will show them, including the logs some
+auto-updaters keep. The example excludes `tunnel-client` from Dockhand updates. If
+that matters for `surmai` too, exclude it as well, and rotate after any exposure.
 
 ## Cutover
 
@@ -69,7 +70,10 @@ interface only if you no longer want that history.
 4. The tunnel client reports ready.
 5. In ChatGPT, create an app on the tunnel with authentication set to none, then
    check `get_profile` returns the intended user and a trip read works. Try a
-   write on a throwaway trip.
+   write on a throwaway trip, and check its dates in the web app.
+
+Trip dates follow the timezone saved in that user's Surmai profile settings. Choose
+and save one: without it, creating a trip or changing its dates is refused.
 
 A healthy container alone is not proof that the MCP workflow works.
 

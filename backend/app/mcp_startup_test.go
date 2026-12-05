@@ -54,6 +54,7 @@ func TestMCPPrivateListener(t *testing.T) {
 	user.SetEmail("traveller@example.test")
 	user.SetPassword("local-test-password-123")
 	user.Set("name", "Traveller")
+	user.Set("timezone", "Pacific/Honolulu")
 	if err := pb.Save(user); err != nil {
 		t.Fatal(err)
 	}

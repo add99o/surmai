@@ -62,7 +62,7 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, user
 			}
 			record = core.NewRecord(c)
 			record.Set("ownerId", user.Id)
-			if err := mcpSetTripFields(record, in.Fields); err != nil {
+			if err := mcpSetTripFields(record, user, in.Fields); err != nil {
 				return err
 			}
 			if !mcpCanCreate(tx, user, record) {
@@ -73,7 +73,7 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, user
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, mcpWrittenTrip(config, record), nil
+		return nil, mcpWrittenTrip(config, user, record), nil
 	})
 	mcp.AddTool(server, mcpTool("update_trip", "Directly update a saved trip's name, dates, description, notes, destinations or budget. Read get_trip_itinerary first and supply trip_revision. Omitted fields are preserved. Empty description/notes or destination list clears them. Ownership and access permissions cannot be changed.", false), func(ctx context.Context, req *mcp.CallToolRequest, in mcpUpdateTripInput) (*mcp.CallToolResult, mcpOutput, error) {
 		var record *core.Record
@@ -86,7 +86,7 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, user
 			if in.ExpectedRevision == "" || in.ExpectedRevision != mcpRecordHash(record) {
 				return errors.New("trip changed; read get_trip_itinerary again before updating")
 			}
-			if err := mcpSetTripFields(record, in.Fields); err != nil {
+			if err := mcpSetTripFields(record, user, in.Fields); err != nil {
 				return err
 			}
 			allowed, err := tx.CanAccessRecord(record, &core.RequestInfo{Auth: user, Method: "PATCH", Body: record.PublicExport()}, record.Collection().UpdateRule)
@@ -98,7 +98,7 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, user
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, mcpWrittenTrip(config, record), nil
+		return nil, mcpWrittenTrip(config, user, record), nil
 	})
 	tool := mcpTool("update_itinerary", "Directly apply 1 to 25 activity, lodging or transportation creates, updates or deletes atomically. Read get_trip_itinerary first and supply itinerary_revision. Obtain user confirmation before deletions and set confirm_deletions=true only then. Return value applied=true means records were saved.", false)
 	destructive := true
@@ -148,10 +148,10 @@ func registerMCPWrites(server *mcp.Server, app core.App, config *MCPConfig, user
 	})
 }
 
-func mcpWrittenTrip(config *MCPConfig, r *core.Record) mcpOutput {
-	return mcpOutput{"applied": true, "trip": mcpRecordFields(r, "name", "description", "notes", "startDate", "endDate", "destinations", "budget"), "trip_revision": mcpRecordHash(r), "url": mcpTripURL(config, r.Id)}
+func mcpWrittenTrip(config *MCPConfig, user, r *core.Record) mcpOutput {
+	return mcpOutput{"applied": true, "trip": mcpTripSummary(user, r, "name", "description", "notes", "destinations", "budget"), "trip_revision": mcpRecordHash(r), "url": mcpTripURL(config, r.Id)}
 }
-func mcpSetTripFields(r *core.Record, f mcpTripFields) error {
+func mcpSetTripFields(r, user *core.Record, f mcpTripFields) error {
 	for name, value := range map[string]*string{"name": f.Name, "description": f.Description, "notes": f.Notes} {
 		if value != nil {
 			if len(*value) > 100000 {
@@ -166,10 +166,11 @@ func mcpSetTripFields(r *core.Record, f mcpTripFields) error {
 			if err != nil {
 				return fmt.Errorf("%s must be YYYY-MM-DD", name)
 			}
-			if name == "endDate" {
-				d = d.Add(24*time.Hour - time.Millisecond)
+			location, err := mcpUserLocation(user)
+			if err != nil {
+				return err
 			}
-			r.Set(name, d.Format("2006-01-02 15:04:05.000Z"))
+			r.Set(name, mcpDayBoundary(d, location, name == "endDate"))
 		}
 	}
 	if strings.TrimSpace(r.GetString("name")) == "" || r.GetDateTime("startDate").IsZero() || r.GetDateTime("endDate").IsZero() {

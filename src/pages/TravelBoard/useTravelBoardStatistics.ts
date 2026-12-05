@@ -2,8 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useMemo } from 'react';
 
-import { useCurrentUser } from '../../auth/useCurrentUser';
-import { convertExpenses } from '../../components/trip/expenses/helper';
+import { useCurrentUser } from '@src/auth/useCurrentUser';
+import { convertExpenses } from '@src/components/trip/expenses/helper';
 import {
   listTripsByYear,
   listTransportationsByYear,
@@ -11,10 +11,11 @@ import {
   listExpensesByYear,
   listActivitiesByYear,
   getCurrencyConversionRates,
-} from '../../lib/api';
+} from '@src/lib/api';
+import { countNights, travelMinutes } from '@src/lib/time';
 
-import type { ConversionRate } from '../../types/expenses';
-import type { Trip, Transportation, Lodging, Expense, Activity, Place } from '../../types/trips';
+import type { ConversionRate } from '@src/types/expenses';
+import type { Trip, Transportation, Lodging, Expense, Activity, Place } from '@src/types/trips';
 
 export const useTravelBoardStatistics = (year: string | null) => {
   const { user } = useCurrentUser();
@@ -108,7 +109,12 @@ export const useTravelBoardStatistics = (year: string | null) => {
 
     transportations?.forEach((tr) => {
       transCounts[tr.type] = (transCounts[tr.type] || 0) + 1;
-      const duration = dayjs(tr.arrivalTime).diff(dayjs(tr.departureTime), 'minute');
+      const duration = travelMinutes(
+        tr.departureTime,
+        tr.arrivalTime,
+        tr.metadata?.origin?.timezone,
+        tr.metadata?.destination?.timezone
+      );
       if (duration > 0) {
         totalTransTimeMinutes += duration;
         transTimeByMode[tr.type] = (transTimeByMode[tr.type] || 0) + duration;
@@ -123,7 +129,7 @@ export const useTravelBoardStatistics = (year: string | null) => {
     lodgings?.forEach((l) => {
       const type = l.type || 'other';
       lodgingCountsByType[type] = (lodgingCountsByType[type] || 0) + 1;
-      const nights = Math.ceil(dayjs(l.endDate).diff(dayjs(l.startDate), 'day', true));
+      const nights = countNights(l.startDate, l.endDate);
       if (nights > 0) {
         totalNights += nights;
         lodgingNightsByType[type] = (lodgingNightsByType[type] || 0) + nights;

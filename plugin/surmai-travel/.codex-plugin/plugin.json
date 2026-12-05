@@ -18,7 +18,7 @@
     "shortDescription": "Your trips and itinerary"
   },
   "name": "surmai-travel",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Create and manage private Surmai trips and itineraries, and review saved expenses.",
   "author": {
     "name": "Adnan Oudeh",

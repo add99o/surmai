@@ -1,13 +1,12 @@
-package routes
+package routes_test
 
 import (
+	"backend/routes"
+	"backend/testutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 const testMCPToken = "local-test-token-0123456789abcdefghij"
@@ -23,11 +22,11 @@ func setMCPEnv(t *testing.T) {
 
 func TestMCPConfigFailsClosed(t *testing.T) {
 	t.Setenv("SURMAI_MCP_ENABLED", "false")
-	if config, err := MCPConfigFromEnv(); config != nil || err != nil {
+	if config, err := routes.MCPConfigFromEnv(); config != nil || err != nil {
 		t.Fatal("disabled MCP must not need config")
 	}
 	setMCPEnv(t)
-	config, err := MCPConfigFromEnv()
+	config, err := routes.MCPConfigFromEnv()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +41,7 @@ func TestMCPConfigFailsClosed(t *testing.T) {
 		for _, bad := range values {
 			setMCPEnv(t)
 			t.Setenv(name, bad)
-			if _, err := MCPConfigFromEnv(); err == nil {
+			if _, err := routes.MCPConfigFromEnv(); err == nil {
 				t.Errorf("accepted invalid %s %q", name, bad)
 			}
 		}
@@ -50,28 +49,15 @@ func TestMCPConfigFailsClosed(t *testing.T) {
 }
 
 func TestMCPAuthenticationBoundaries(t *testing.T) {
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
-	users, err := app.FindCollectionByNameOrId("users")
-	if err != nil {
-		t.Fatal(err)
-	}
-	user := core.NewRecord(users)
-	user.SetEmail("mcp-auth@example.test")
-	user.SetPassword("local-test-password-123")
-	if err := app.Save(user); err != nil {
-		t.Fatal(err)
-	}
+	app := testutil.NewApp(t)
+	user := testutil.CreateUser(t, app, "mcp-auth@example.test")
 	setMCPEnv(t)
 	t.Setenv("SURMAI_MCP_USER_ID", user.Id)
-	config, err := MCPConfigFromEnv()
+	config, err := routes.MCPConfigFromEnv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := NewMCPHandler(app, config)
+	handler := routes.NewMCPHandler(app, config)
 	call := func(path, authorization, origin string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, "http://surmai:8081"+path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_profile","arguments":{}}}`))
 		if authorization != "" {

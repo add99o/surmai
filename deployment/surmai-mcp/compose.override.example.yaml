@@ -11,32 +11,29 @@ services:
 
   tunnel-client:
     image: ghcr.io/openai/tunnel-client:v0.0.22
+    labels:
+      # Keeps Dockhand from recreating it and logging its environment.
+      dockhand.update: "false"
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
         umask 077
-        printf 'Bearer %s' "$$(cat /run/secrets/surmai_mcp_token)" > /run/surmai/authorization
+        printf 'Bearer %s' "$$SURMAI_MCP_TOKEN" > /run/surmai/authorization
         exec /usr/bin/tunnel-client run "$$@"
       - tunnel-client
-      - --control-plane.api-key=file:/run/secrets/openai_api_key
-      - --control-plane.tunnel-id=REPLACE_WITH_TUNNEL_ID
+      - --control-plane.api-key=env:CONTROL_PLANE_API_KEY
+      - --control-plane.tunnel-id=${SURMAI_TUNNEL_ID:?set the tunnel ID}
       - --mcp.server-url=http://surmai:8081/mcp
       - --mcp.extra-headers
       - "Authorization: file:/run/surmai/authorization"
       - --mcp.oauth-discovery=disabled
       - --log.level=info
       - --log.format=json
+    environment:
+      SURMAI_MCP_TOKEN: ${SURMAI_MCP_TOKEN:?set a random token of at least 32 characters}
+      CONTROL_PLANE_API_KEY: ${SURMAI_TUNNEL_OPENAI_API_KEY:?set the tunnel runtime key}
     restart: unless-stopped
     depends_on:
       - surmai
     tmpfs:
       - /run/surmai:mode=0700
-    secrets:
-      - openai_api_key
-      - surmai_mcp_token
-
-secrets:
-  openai_api_key:
-    environment: SURMAI_TUNNEL_OPENAI_API_KEY
-  surmai_mcp_token:
-    environment: SURMAI_MCP_TOKEN

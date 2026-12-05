@@ -1,6 +1,8 @@
-package routes
+package routes_test
 
 import (
+	"backend/routes"
+	"backend/testutil"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -11,70 +13,34 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tests"
 )
 
 func TestMCPIntegration(t *testing.T) {
-	app, err := tests.NewTestApp(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer app.Cleanup()
-	users, err := app.FindCollectionByNameOrId("users")
-	if err != nil {
-		t.Fatal(err)
-	}
-	makeUser := func(email string) *core.Record {
-		u := core.NewRecord(users)
-		u.SetEmail(email)
-		u.SetPassword("test-password-123")
-		if err := app.Save(u); err != nil {
+	app := testutil.NewApp(t)
+	find := func(name string) *core.Collection {
+		collection, err := app.FindCollectionByNameOrId(name)
+		if err != nil {
 			t.Fatal(err)
 		}
-		return u
+		return collection
 	}
-	owner, outsider := makeUser("owner@example.test"), makeUser("outsider@example.test")
-	trips := core.NewBaseCollection("trips")
-	trips.Fields.Add(&core.TextField{Name: "name"}, &core.TextField{Name: "description"}, &core.TextField{Name: "notes"}, &core.JSONField{Name: "destinations"}, &core.JSONField{Name: "budget"}, &core.DateField{Name: "startDate"}, &core.DateField{Name: "endDate"}, &core.RelationField{Name: "ownerId", CollectionId: users.Id, MaxSelect: 1}, &core.RelationField{Name: "collaborators", CollectionId: users.Id, MaxSelect: 20}, &core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true})
-	createRule := "ownerId = @request.auth.id"
-	trips.CreateRule = &createRule
-	tripRule := "ownerId = @request.auth.id || collaborators.id ?= @request.auth.id"
-	trips.ListRule, trips.ViewRule, trips.UpdateRule = &tripRule, &tripRule, &tripRule
-	if err := app.Save(trips); err != nil {
+	owner := testutil.CreateUser(t, app, "owner@example.test")
+	outsider := testutil.CreateUser(t, app, "outsider@example.test")
+	owner.Set("timezone", "America/Los_Angeles")
+	if err := app.Save(owner); err != nil {
 		t.Fatal(err)
 	}
-	activities := core.NewBaseCollection("activities")
-	activities.Fields.Add(&core.RelationField{Name: "trip", CollectionId: trips.Id, MaxSelect: 1}, &core.TextField{Name: "name", Required: true}, &core.DateField{Name: "startDate", Required: true}, &core.AutodateField{Name: "created", OnCreate: true}, &core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true})
-	childRule := "trip.ownerId = @request.auth.id || trip.collaborators.id ?= @request.auth.id"
-	activities.ListRule, activities.ViewRule, activities.CreateRule, activities.UpdateRule, activities.DeleteRule = &childRule, &childRule, &childRule, &childRule, &childRule
+	trips, activities := find("trips"), find("activities")
+	// Gives the batch rollback check below a write that fails part way through.
 	activities.AddIndex("idx_mcp_activity_unique", true, "name", "")
 	if err := app.Save(activities); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"lodgings", "transportations", "trip_expenses", "trip_attachments"} {
-		collection := core.NewBaseCollection(name)
-		collection.Fields.Add(&core.RelationField{Name: "trip", CollectionId: trips.Id, MaxSelect: 1}, &core.TextField{Name: "name"}, &core.AutodateField{Name: "created", OnCreate: true})
-		if name == "lodgings" || name == "transportations" {
-			collection.Fields.Add(&core.TextField{Name: "type"}, &core.TextField{Name: "address"}, &core.TextField{Name: "origin"}, &core.TextField{Name: "destination"}, &core.TextField{Name: "notes"}, &core.DateField{Name: "startDate"}, &core.DateField{Name: "endDate"}, &core.DateField{Name: "departureTime"}, &core.DateField{Name: "arrivalTime"})
-			collection.CreateRule, collection.UpdateRule, collection.DeleteRule = &childRule, &childRule, &childRule
-		}
-		collection.ListRule, collection.ViewRule = &childRule, &childRule
-		if err := app.Save(collection); err != nil {
-			t.Fatal(err)
-		}
-	}
-	trip := core.NewRecord(trips)
-	trip.Set("name", "Test trip")
-	trip.Set("ownerId", owner.Id)
-	trip.Set("startDate", "2026-01-01 00:00:00.000Z")
-	trip.Set("endDate", "2026-01-10 00:00:00.000Z")
-	if err := app.Save(trip); err != nil {
-		t.Fatal(err)
-	}
+	trip := testutil.CreateTrip(t, app, owner, map[string]any{"name": "Test trip", "startDate": "2026-01-01 00:00:00.000Z", "endDate": "2026-01-10 00:00:00.000Z"})
 	ctx := context.Background()
-	config := &MCPConfig{AppURL: "https://example.test"}
+	config := &routes.MCPConfig{AppURL: "https://example.test"}
 	connect := func(user *core.Record) *mcp.ClientSession {
-		h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return newSurmaiMCPServer(app, config, user) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+		h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return routes.NewSurmaiMCPServer(app, config, user) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 		srv := httptest.NewServer(h)
 		t.Cleanup(srv.Close)
 		session, err := mcp.NewClient(&mcp.Implementation{Name: "integration-test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{Endpoint: srv.URL}, nil)
@@ -153,13 +119,21 @@ func TestMCPIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.GetString("ownerId") != owner.Id || saved.GetString("startDate") != "2027-01-01 00:00:00.000Z" || saved.GetString("endDate") != "2027-01-03 23:59:59.999Z" {
+	if saved.GetString("ownerId") != owner.Id || saved.GetString("startDate") != "2027-01-01 08:00:00.000Z" || saved.GetString("endDate") != "2027-01-04 07:59:59.999Z" {
 		t.Fatalf("incorrect owner/dates: %v", saved.PublicExport())
 	}
 	read := func() map[string]any {
 		return decode(call(ownerClient, "get_trip_itinerary", map[string]any{"trip_id": newID}))
 	}
 	current := read()
+	for _, trip := range []any{created["trip"], current["trip"]} {
+		if got := trip.(map[string]any); got["start_date"] != "2027-01-01" || got["end_date"] != "2027-01-03" {
+			t.Fatalf("trip dates did not round trip: %v", got)
+		}
+	}
+	if r := call(outsiderClient, "create_trip", newTrip); !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timezone") {
+		t.Fatal("a user without a profile timezone must be asked to set one")
+	}
 	update := map[string]any{"trip_id": newID, "expected_revision": current["trip_revision"], "fields": map[string]any{"name": "Renamed"}}
 	if !call(outsiderClient, "update_trip", update).IsError {
 		t.Fatal("unauthorized trip update")
@@ -226,6 +200,8 @@ func TestMCPIntegration(t *testing.T) {
 		t.Fatal("unconfirmed deletion succeeded")
 	}
 	direct["confirm_deletions"] = true
+	activities = find("activities")
+	deleteRule := activities.DeleteRule
 	denyDelete := "trip.ownerId = 'nobody'"
 	activities.DeleteRule = &denyDelete
 	if err := app.Save(activities); err != nil {
@@ -234,7 +210,7 @@ func TestMCPIntegration(t *testing.T) {
 	if !call(ownerClient, "update_itinerary", direct).IsError {
 		t.Fatal("collection delete rule bypassed")
 	}
-	activities.DeleteRule = &childRule
+	activities.DeleteRule = deleteRule
 	if err := app.Save(activities); err != nil {
 		t.Fatal(err)
 	}
@@ -266,6 +242,7 @@ func TestMCPIntegration(t *testing.T) {
 	if !call(outsiderClient, "update_trip", update).IsError {
 		t.Fatal("revoked collaborator retained write access")
 	}
+	trips = find("trips")
 	trips.CreateRule = nil
 	if err := app.Save(trips); err != nil {
 		t.Fatal(err)

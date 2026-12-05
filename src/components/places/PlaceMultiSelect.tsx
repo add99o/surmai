@@ -4,10 +4,10 @@ import { nanoid } from 'nanoid';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { searchPlaces } from '../../lib/api';
+import { searchPlaces } from '@src/lib/api';
 
-import type { Place } from '../../types/trips';
 import type { UseFormReturnType } from '@mantine/form';
+import type { Place } from '@src/types/trips';
 import type { MutableRefObject } from 'react';
 
 export function PlaceMultiSelect({ propName, form }: { propName: string; form: UseFormReturnType<unknown> }) {
@@ -38,6 +38,10 @@ export function PlaceMultiSelect({ propName, form }: { propName: string; form: U
         combobox.openDropdown();
       });
     }
+    // The combobox store from useCombobox() is rebuilt on every render, so
+    // declaring it here would re-run this effect in a loop and the dropdown
+    // would never settle long enough to be clicked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, page]);
 
   const options = searchResults.map((item) => (

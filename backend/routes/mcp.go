@@ -47,19 +47,19 @@ func newSurmaiMCPServer(app core.App, config *MCPConfig, user *core.Record) *mcp
 		out := []map[string]any{}
 		for _, record := range records {
 			if mcpCanList(app, user, record) {
-				row := mcpRecordFields(record, "name", "description", "startDate", "endDate", "destinations")
+				row := mcpTripSummary(user, record, "name", "description", "destinations")
 				row["url"] = mcpTripURL(config, record.Id)
 				out = append(out, row)
 			}
 		}
 		return nil, mcpOutput{"trips": out, "offset": in.Offset, "next_offset": in.Offset + len(records), "has_more": len(records) == in.Limit}, nil
 	})
-	mcp.AddTool(server, mcpTool("get_trip_itinerary", "Read trip details, notes, destinations, activities, lodging, and transportation. Stored times are local wall-clock values despite their UTC-shaped serialization; use destination timezones.", true), func(ctx context.Context, req *mcp.CallToolRequest, in mcpTripInput) (*mcp.CallToolResult, mcpOutput, error) {
+	mcp.AddTool(server, mcpTool("get_trip_itinerary", "Read trip details, notes, destinations, activities, lodging, and transportation. Trip start_date and end_date are calendar days. Itinerary item times are local wall-clock values despite their UTC-shaped serialization; use destination timezones.", true), func(ctx context.Context, req *mcp.CallToolRequest, in mcpTripInput) (*mcp.CallToolResult, mcpOutput, error) {
 		trip, err := mcpAccessibleTrip(app, user, in.TripID, false)
 		if err != nil {
 			return nil, nil, err
 		}
-		out := mcpOutput{"trip": mcpRecordFields(trip, "name", "description", "notes", "startDate", "endDate", "destinations", "budget"), "url": mcpTripURL(config, trip.Id), "time_semantics": "Stored timestamps represent local wall-clock time. Use destination timezone metadata."}
+		out := mcpOutput{"trip": mcpTripSummary(user, trip, "name", "description", "notes", "destinations", "budget"), "url": mcpTripURL(config, trip.Id), "time_semantics": "Trip start_date and end_date are calendar days. Itinerary item timestamps represent local wall-clock time; use destination timezone metadata."}
 		for _, collection := range []string{"activities", "lodgings", "transportations"} {
 			rows, err := mcpTripRecords(app, user, collection, trip.Id)
 			if err != nil {
