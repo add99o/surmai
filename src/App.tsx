@@ -18,14 +18,15 @@ import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router-dom';
 
-import { useSurmaiContext } from './app/useSurmaiContext.ts';
-import { useCurrentUser } from './auth/useCurrentUser.ts';
-import { Error } from './components/error/Error.tsx';
-import { Navbar } from './components/nav/Navbar.tsx';
-import { NotificationIndicator } from './components/notifications/NotificationIndicator.tsx';
-import { UserInfo } from './components/user/UserInfo.tsx';
-import { useDefaultPageTitle } from './lib/hooks/usePageTitle.ts';
-import { updateDayJsLanguage } from './lib/i18n.ts';
+import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
+import { useCurrentUser } from '@src/auth/useCurrentUser.ts';
+import { Error } from '@src/components/error/Error.tsx';
+import { Navbar } from '@src/components/nav/Navbar.tsx';
+import { NotificationIndicator } from '@src/components/notifications/NotificationIndicator.tsx';
+import { UserInfo } from '@src/components/user/UserInfo.tsx';
+import { useDefaultPageTitle } from '@src/lib/hooks/usePageTitle.ts';
+import { updateDayJsLanguage } from '@src/lib/i18n.ts';
+
 import type { MantineColorScheme } from '@mantine/core';
 
 function App() {
@@ -63,6 +64,10 @@ function App() {
     if (renderRequired) {
       reloadUser?.(false);
     }
+    // This reacts to the signed-in user's preferences changing. The context
+    // setters are not stable between renders, so depending on them would run
+    // this on every render and reload the user in a loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
   return (

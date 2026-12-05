@@ -29,3 +29,7 @@ backend/pb_data
 backend/pb_test_data
 .env.local
 AGENTS.md
+
+# Test coverage reports
+coverage
+backend/coverage.out

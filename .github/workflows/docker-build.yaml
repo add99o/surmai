@@ -13,13 +13,19 @@ permissions:
   contents: read
   packages: write
 
+# A pull request build that has been superseded is not worth a runner. Other
+# builds publish, so they are left to finish.
+concurrency:
+  group: docker-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 

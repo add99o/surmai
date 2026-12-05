@@ -1,6 +1,7 @@
 import dayjs from 'dayjs';
 
-import type { User } from '../types/auth.ts';
+import type { User } from '@src/types/auth.ts';
+import type { Dayjs } from 'dayjs';
 
 export const calculateTimezoneDifference = (user: User | undefined, timezone: string) => {
   const baseline = dayjs().format('YYYY-MM-DD HH:mm:ss');
@@ -32,6 +33,39 @@ export const getTimePickerFormat = (user: User | undefined) => {
   // dayjs LocaleData does not have 12/24 hr info, so just default to 24
   return '24h';
 }
+
+// Nights are the calendar days crossed, so check-in and check-out times don't add one.
+// A stay within a single day still counts as a night.
+export const countNights = (startDate: string, endDate: string) => {
+  const start = dayjs(startDate);
+  const end = dayjs(endDate);
+  if (!end.isAfter(start)) {
+    return 0;
+  }
+  return Math.max(end.startOf('day').diff(start.startOf('day'), 'day'), 1);
+};
+
+// Departure and arrival are saved as local times at each end, so the time zone change
+// has to come out of the difference when both timezones are known.
+export const travelMinutes = (
+  departureTime: string,
+  arrivalTime: string,
+  originTimezone?: string,
+  destinationTimezone?: string
+) => {
+  if (originTimezone && destinationTimezone) {
+    return dayjs.tz(arrivalTime, destinationTimezone).diff(dayjs.tz(departureTime, originTimezone), 'minute');
+  }
+  return dayjs(arrivalTime).diff(dayjs(departureTime), 'minute');
+};
+
+// Trip dates are saved in UTC from the browser's midnight, so the year has to start and
+// end at the browser's midnight too, or 1 January falls into the previous year east of UTC.
+export const startDateInYearFilter = (field: string, year: string) => {
+  const start = dayjs(`${year}-01-01T00:00:00`);
+  const format = (date: Dayjs) => date.toISOString().replace('T', ' ');
+  return `${field} >= "${format(start)}" && ${field} < "${format(start.add(1, 'year'))}"`;
+};
 
 export const formatDate = (_locale: string, input: string) => {
   return dayjs(input).format('ll');

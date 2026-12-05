@@ -5,12 +5,15 @@ import (
 	"os"
 
 	"github.com/pocketbase/dbx"
-	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 )
 
+// DefaultDemoTripPath is where the image keeps the bundled demo archive.
+const DefaultDemoTripPath = "/datasets/demo_trip.zip"
+
 type ImportDemoDataJob struct {
-	Pb           *pocketbase.PocketBase
+	App          core.App
+	DemoTripPath string
 	AdminEmail   string
 	DemoEmail    string
 	DemoPassword string
@@ -25,7 +28,7 @@ func (job *ImportDemoDataJob) Execute() {
 }
 
 func (job *ImportDemoDataJob) deleteAllTravellerProfiles() {
-	pbApp := job.Pb.App
+	pbApp := job.App
 	logger := pbApp.Logger()
 
 	records, err := pbApp.FindAllRecords("traveller_profiles")
@@ -35,18 +38,18 @@ func (job *ImportDemoDataJob) deleteAllTravellerProfiles() {
 	}
 
 	for _, profile := range records {
-		logger.Debug("Deleting traveller profile with id: %s", profile.Id)
+		logger.Debug("Deleting traveller profile", "id", profile.Id)
 
 		err := pbApp.Delete(profile)
 		if err != nil {
-			logger.Error("Could not delete traveller profile with id: %s => %v", profile.Id, err)
+			logger.Error("Could not delete traveller profile", "id", profile.Id, "error", err)
 		}
 	}
 }
 
 func (job *ImportDemoDataJob) deleteAllTrips() {
 
-	pbApp := job.Pb.App
+	pbApp := job.App
 	logger := pbApp.Logger()
 
 	records, err := pbApp.FindAllRecords("trips")
@@ -56,39 +59,39 @@ func (job *ImportDemoDataJob) deleteAllTrips() {
 	}
 
 	for _, trip := range records {
-		logger.Debug("Deleting trip with id: %s", trip.Id)
+		logger.Debug("Deleting trip", "id", trip.Id)
 
 		err := pbApp.Delete(trip)
 		if err != nil {
-			logger.Error("Could not delete trip with id: %s => %v", trip.Id, err)
+			logger.Error("Could not delete trip", "id", trip.Id, "error", err)
 		}
 	}
 }
 
 func (job *ImportDemoDataJob) deleteAllUsersExceptAdmin() {
-	pbApp := job.Pb.App
+	pbApp := job.App
 	logger := pbApp.Logger()
 	adminEmail := os.Getenv("SURMAI_ADMIN_EMAIL")
 	records, err := pbApp.FindAllRecords("users",
 		dbx.NewExp("email != {:adminEmail}", dbx.Params{"adminEmail": adminEmail}))
 
 	if err != nil {
-		logger.Error("ImportDemoDataJob.Execute FindAllRecords error:%v", err)
+		logger.Error("ImportDemoDataJob.Execute FindAllRecords error", "error", err)
 		return
 	}
 
 	for _, user := range records {
-		logger.Debug("Deleting user with id: %s", user.Id)
+		logger.Debug("Deleting user", "id", user.Id)
 
 		err := pbApp.Delete(user)
 		if err != nil {
-			logger.Error("Could not delete User with id: %s => %v", user.Id, err)
+			logger.Error("Could not delete user", "id", user.Id, "error", err)
 		}
 	}
 }
 
 func (job *ImportDemoDataJob) createDemoUser() {
-	pbApp := job.Pb.App
+	pbApp := job.App
 	logger := pbApp.Logger()
 
 	collection, _ := pbApp.FindCollectionByNameOrId("users")
@@ -101,17 +104,36 @@ func (job *ImportDemoDataJob) createDemoUser() {
 	record.Set("password", job.DemoPassword)
 	err := pbApp.Save(record)
 	if err != nil {
-		logger.Error("Could not create Demo User: %v", err)
+		logger.Error("Could not create Demo User", "error", err)
 	}
 }
 
 func (job *ImportDemoDataJob) importDemoTrip() {
-	pbApp := job.Pb.App
-	demoUser, noDemoUserError := pbApp.FindAuthRecordByEmail("users", job.DemoEmail)
+	pbApp := job.App
+	logger := pbApp.Logger()
 
-	open, err := os.Open("/datasets/demo_trip.zip")
-	defer open.Close()
-	if err == nil && noDemoUserError == nil {
-		_, _ = _import.Import(pbApp, open, demoUser.Id)
+	demoUser, err := pbApp.FindAuthRecordByEmail("users", job.DemoEmail)
+	if err != nil {
+		logger.Error("Could not find the demo user", "email", job.DemoEmail, "error", err)
+		return
+	}
+
+	path := job.DemoTripPath
+	if path == "" {
+		path = DefaultDemoTripPath
+	}
+
+	// The deferred close has to come after the error check: os.Open returns a
+	// nil file on failure, and this job runs from the cron, where a panic in
+	// the goroutine would take the process down.
+	archive, err := os.Open(path)
+	if err != nil {
+		logger.Error("Could not open the demo trip archive", "path", path, "error", err)
+		return
+	}
+	defer archive.Close()
+
+	if _, err := _import.Import(pbApp, archive, demoUser.Id); err != nil {
+		logger.Error("Could not import the demo trip", "error", err)
 	}
 }

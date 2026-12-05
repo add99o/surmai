@@ -1,8 +1,8 @@
-import { deleteAttachment } from './attachments.ts';
-import { pb } from './pocketbase.ts';
-import { convertSavedToBrowserDate } from '../../time.ts';
+import { deleteAttachment } from '@src/lib/api/pocketbase/attachments.ts';
+import { pb } from '@src/lib/api/pocketbase/pocketbase.ts';
+import { convertSavedToBrowserDate, startDateInYearFilter } from '@src/lib/time.ts';
 
-import type { Activity, CreateActivity } from '../../../types/trips.ts';
+import type { Activity, CreateActivity } from '@src/types/trips.ts';
 
 const activities = pb.collection('activities');
 export const listActivities = async (tripId?: string): Promise<Activity[]> => {
@@ -23,7 +23,7 @@ export const listActivities = async (tripId?: string): Promise<Activity[]> => {
 };
 
 export const listActivitiesByYear = async (year: string): Promise<Activity[]> => {
-  const filter = `trip.startDate >= "${year}-01-01 00:00:00" && trip.startDate <= "${year}-12-31 23:59:59"`;
+  const filter = startDateInYearFilter('trip.startDate', year);
   const results = await activities.getList(1, 1000, {
     filter,
     sort: 'startDate',

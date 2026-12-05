@@ -3,10 +3,10 @@ import { IconPlaneArrival, IconPlaneDeparture } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { searchAirports } from '../../../lib/api';
+import { searchAirports } from '@src/lib/api';
 
-import type { Airport } from '../../../types/trips';
 import type { UseFormReturnType } from '@mantine/form';
+import type { Airport } from '@src/types/trips';
 import type { MutableRefObject } from 'react';
 
 export const AirportSelect = ({
@@ -43,6 +43,10 @@ export const AirportSelect = ({
         combobox.openDropdown();
       });
     }
+    // The combobox store from useCombobox() is rebuilt on every render, so
+    // declaring it here would re-run this effect in a loop and the dropdown
+    // would never settle long enough to be clicked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
   const options = searchResults

@@ -1,6 +1,7 @@
 /// <reference types="vitest" />
 
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { configDefaults } from 'vitest/config';
@@ -93,6 +94,10 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
+        // Imports of our own code are written '@src/...' and '@tests/...'
+        // rather than walking up with '../../..'.
+        '@src': fileURLToPath(new URL('./src', import.meta.url)),
+        '@tests': fileURLToPath(new URL('./tests', import.meta.url)),
         ...(mode === 'development' && {
           // See https://github.com/mantinedev/ui.mantine.dev/issues/113
           '@tabler/icons-react': '@tabler/icons-react/dist/esm/icons/index.mjs',
@@ -111,12 +116,40 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
+    // The e2e suite serves a build rather than the dev server, so that the
+    // browsers are not waiting on modules being compiled on demand.
+    preview: {
+      proxy: {
+        '/api': {
+          target: process.env.PLAYWRIGHT_TEST_BACKEND || 'http://localhost:9090',
+          changeOrigin: false,
+        },
+        '/site-settings.json': {
+          target: process.env.PLAYWRIGHT_TEST_BACKEND || 'http://localhost:9090',
+          changeOrigin: false,
+        },
+      },
+    },
     test: {
       globals: true,
       environment: 'jsdom',
       exclude: [...configDefaults.exclude, 'tests/e2e/**'],
       include: ['tests/unit/**/*.{test,spec}.{ts,tsx}'],
       setupFiles: 'vitest.setup.ts',
+      coverage: {
+        provider: 'v8',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/**/*.d.ts', 'src/types/**', 'src/main.tsx'],
+        reporter: ['text-summary', 'html', 'lcov', 'json-summary'],
+        reportsDirectory: 'coverage',
+        // Minimum coverage. Raise these as coverage improves, never lower them.
+        thresholds: {
+          statements: 24,
+          branches: 22,
+          functions: 16,
+          lines: 24,
+        },
+      },
     },
   };
 });
