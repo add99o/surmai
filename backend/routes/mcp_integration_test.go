@@ -26,6 +26,10 @@ func TestMCPIntegration(t *testing.T) {
 	}
 	owner := testutil.CreateUser(t, app, "owner@example.test")
 	outsider := testutil.CreateUser(t, app, "outsider@example.test")
+	owner.Set("timezone", "America/Los_Angeles")
+	if err := app.Save(owner); err != nil {
+		t.Fatal(err)
+	}
 	trips, activities := find("trips"), find("activities")
 	// Gives the batch rollback check below a write that fails part way through.
 	activities.AddIndex("idx_mcp_activity_unique", true, "name", "")
@@ -115,13 +119,21 @@ func TestMCPIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.GetString("ownerId") != owner.Id || saved.GetString("startDate") != "2027-01-01 00:00:00.000Z" || saved.GetString("endDate") != "2027-01-03 23:59:59.999Z" {
+	if saved.GetString("ownerId") != owner.Id || saved.GetString("startDate") != "2027-01-01 08:00:00.000Z" || saved.GetString("endDate") != "2027-01-04 07:59:59.999Z" {
 		t.Fatalf("incorrect owner/dates: %v", saved.PublicExport())
 	}
 	read := func() map[string]any {
 		return decode(call(ownerClient, "get_trip_itinerary", map[string]any{"trip_id": newID}))
 	}
 	current := read()
+	for _, trip := range []any{created["trip"], current["trip"]} {
+		if got := trip.(map[string]any); got["start_date"] != "2027-01-01" || got["end_date"] != "2027-01-03" {
+			t.Fatalf("trip dates did not round trip: %v", got)
+		}
+	}
+	if r := call(outsiderClient, "create_trip", newTrip); !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timezone") {
+		t.Fatal("a user without a profile timezone must be asked to set one")
+	}
 	update := map[string]any{"trip_id": newID, "expected_revision": current["trip_revision"], "fields": map[string]any{"name": "Renamed"}}
 	if !call(outsiderClient, "update_trip", update).IsError {
 		t.Fatal("unauthorized trip update")
