@@ -113,7 +113,7 @@ func CreateTripCollaborationInvitation(e *core.RecordRequestEvent) error {
 	tripId := record.GetString("trip")
 	// stored in lower case, so the API rules and the duplicate check below
 	// match it however the address was typed
-	recipientEmail := strings.ToLower(strings.TrimSpace(record.GetString("recipientEmail")))
+	recipientEmail := lowerASCII(strings.TrimSpace(record.GetString("recipientEmail")))
 	record.Set("recipientEmail", recipientEmail)
 
 	trip, err := e.App.FindRecordById("trips", tripId)
@@ -185,6 +185,17 @@ func CreateTripCollaborationInvitation(e *core.RecordRequestEvent) error {
 	}
 
 	return e.App.NewMailClient().Send(message)
+}
+
+// lowerASCII lowercases only A to Z, as SQLite's lower() does, so an address
+// stored by the hook compares equal to the same address lowercased in a rule.
+func lowerASCII(s string) string {
+	return strings.Map(func(r rune) rune {
+		if 'A' <= r && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, s)
 }
 
 func buildMetadata(e *core.RecordRequestEvent, info *core.RequestInfo, trip *core.Record) (string, map[string]interface{}, error) {
