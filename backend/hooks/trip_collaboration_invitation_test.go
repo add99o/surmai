@@ -403,3 +403,95 @@ func TestOnlyOpenInvitationsCanBeAnswered(t *testing.T) {
 		}
 	})
 }
+
+// Email addresses are matched without regard to case, the way the API rules
+// already compared them, so a user whose account email has capitals can still
+// see and answer their invitations.
+func TestInvitationRecipientEmailIgnoresCase(t *testing.T) {
+	const stored = "Mixed.Case@Example.com"
+
+	answers := map[string]struct {
+		body          string
+		collaborators int
+	}{
+		"accept": {`{"status":"accepted"}`, 1},
+		"reject": {`{"status":"rejected"}`, 0},
+	}
+
+	// how the invitation's recipient was written when it was sent
+	invitations := map[string]func(t *testing.T, s *invitationScenario) *core.Record{
+		"sent in lower case, as the UI does": func(t *testing.T, s *invitationScenario) *core.Record {
+			return sendInvitation(t, s, "mixed.case@example.com")
+		},
+		"sent with other capitals through the API": func(t *testing.T, s *invitationScenario) *core.Record {
+			invitation := sendInvitation(t, s, "MIXED.case@EXAMPLE.COM")
+			if got := invitation.GetString("recipientEmail"); got != "mixed.case@example.com" {
+				t.Errorf("stored recipientEmail = %q, want it in lower case", got)
+			}
+			return invitation
+		},
+		"stored with capitals before they were normalised": func(t *testing.T, s *invitationScenario) *core.Record {
+			return testutil.CreateRecord(t, s.app, "invitations", map[string]any{
+				"from":           s.owner.Id,
+				"recipientEmail": "MIXED.CASE@example.com",
+				"trip":           s.trip.Id,
+				"status":         "open",
+			})
+		},
+	}
+
+	for sentName, send := range invitations {
+		for answerName, answer := range answers {
+			t.Run(sentName+"/"+answerName, func(t *testing.T) {
+				s := newInvitationScenario(t)
+				recipient := testutil.CreateUser(t, s.app, stored)
+				if got := recipient.Email(); got != stored {
+					t.Fatalf("account email stored as %q, want %q", got, stored)
+				}
+				other := testutil.CreateUser(t, s.app, "other@example.com")
+				invitation := send(t, s)
+				url := "/api/collections/invitations/records/" + invitation.Id
+
+				// someone else can neither see nor answer it
+				if recorder := s.client.Request(http.MethodGet, url, "", other); recorder.Code != http.StatusNotFound {
+					t.Errorf("another user viewing got %d, want 404", recorder.Code)
+				}
+				if recorder := s.client.Request(http.MethodPatch, url, `{"status":"accepted"}`, other); recorder.Code == http.StatusOK {
+					t.Errorf("another user answering got %d, want it refused", recorder.Code)
+				}
+
+				list := s.client.Request(http.MethodGet, "/api/collections/invitations/records?filter="+
+					"(id='"+invitation.Id+"')", "", recipient)
+				if body := testutil.Body(t, list); !strings.Contains(body, `"totalItems":1`) {
+					t.Errorf("recipient's list = %s, want the invitation", body)
+				}
+
+				recorder := s.client.Request(http.MethodPatch, url, answer.body, recipient)
+				if recorder.Code != http.StatusOK {
+					t.Fatalf("answering returned %d: %s", recorder.Code, testutil.Body(t, recorder))
+				}
+
+				got := s.collaborators(t, s.trip)
+				if len(got) != answer.collaborators || (answer.collaborators == 1 && got[0] != recipient.Id) {
+					t.Errorf("collaborators = %v, want %d (the recipient %s)", got, answer.collaborators, recipient.Id)
+				}
+			})
+		}
+	}
+}
+
+// sendInvitation has the scenario's owner invite email to their trip through the API.
+func sendInvitation(t *testing.T, s *invitationScenario, email string) *core.Record {
+	t.Helper()
+
+	if recorder := s.client.Request(http.MethodPost, "/api/collections/invitations/records",
+		inviteBody(email, s.trip.Id), s.owner); recorder.Code != http.StatusOK {
+		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
+	}
+	invitation, err := s.app.FindFirstRecordByFilter("invitations", "recipientEmail:lower = {:email}",
+		dbx.Params{"email": strings.ToLower(email)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return invitation
+}

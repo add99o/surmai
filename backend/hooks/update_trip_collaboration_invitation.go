@@ -2,6 +2,8 @@ package hooks
 
 import (
 	"errors"
+	"strings"
+
 	"github.com/pocketbase/pocketbase/core"
 )
 
@@ -21,7 +23,8 @@ func UpdateTripCollaborationInvitation(e *core.RecordRequestEvent) error {
 	tripId := original.GetString("trip")
 	authUserEmail := info.Auth.GetString("email")
 
-	if recipientEmail != authUserEmail {
+	// email addresses are compared without regard to case, as in the API rules
+	if !strings.EqualFold(recipientEmail, authUserEmail) {
 		return errors.New("cannot update invitation")
 	}
 
