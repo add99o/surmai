@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
 import { useCurrentUser } from '@src/auth/useCurrentUser.ts';
 import classes from '@src/components/user/UserInfo.module.css';
-import { getAttachmentUrl, listInvitations, logoutCurrentUser } from '@src/lib/api';
+import { getAvatarUrl, listInvitations, logoutCurrentUser } from '@src/lib/api';
 
 import type { Invitation } from '@src/types/invitations.ts';
 
@@ -28,7 +28,7 @@ export const UserInfo = () => {
         <UnstyledButton>
           <Group>
             <Avatar
-              src={user?.avatar ? getAttachmentUrl(user, user.avatar) : null}
+              src={user?.avatar ? getAvatarUrl(user, user.avatar) : null}
               alt={user?.name}
               name={user?.name}
               radius="xl"

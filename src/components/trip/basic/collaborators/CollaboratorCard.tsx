@@ -4,7 +4,7 @@ import { IconTrash } from '@tabler/icons-react';
 import { forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { deleteCollaborator, getAttachmentUrl } from '@src/lib/api';
+import { deleteCollaborator, getAvatarUrl } from '@src/lib/api';
 
 import type { User } from '@src/types/auth.ts';
 import type { Trip } from '@src/types/trips.ts';
@@ -24,7 +24,7 @@ export const CollaboratorButton = forwardRef<
     <div ref={ref}>
       <Card withBorder radius="md" padding={'sm'} style={{ width: rem(300), cursor: 'pointer' }}>
         <Group wrap="nowrap">
-          <Avatar key={name} name={name} src={avatar ? getAttachmentUrl(user, avatar) : null} color="initials" />
+          <Avatar key={name} name={name} src={avatar ? getAvatarUrl(user, avatar) : null} color="initials" />
           <Stack gap={0} style={{ flex: 1 }}>
             <Text size="sm" fw={500}>
               {user.name}

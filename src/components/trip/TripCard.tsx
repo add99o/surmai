@@ -10,7 +10,8 @@ import { useNavigate } from 'react-router-dom';
 
 import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
 import classes from '@src/components/trip/TripCard.module.css';
-import { getAttachmentUrl, uploadTripCoverImage } from '@src/lib/api';
+import { uploadTripCoverImage } from '@src/lib/api';
+import { useProtectedFileUrl } from '@src/lib/hooks/useProtectedFileUrl.ts';
 
 import type { Trip } from '@src/types/trips.ts';
 
@@ -21,12 +22,11 @@ export const TripCoverImage = ({ trip, onSave }: { trip: Trip; onSave: () => voi
   const { coverImage } = trip;
 
   const [tripCoverImage, setTripCoverImage] = useState<string | undefined>(coverImage);
+  const coverImageUrl = useProtectedFileUrl(trip, tripCoverImage, { thumb: '300x125' });
 
   return (
     <AspectRatio ratio={1920 / 800} pos="relative" ref={ref}>
-      {tripCoverImage && (
-        <Image src={getAttachmentUrl(trip, tripCoverImage, { thumb: '300x125' })} alt={'Cover Image'} fit={'cover'} />
-      )}
+      {tripCoverImage && <Image src={coverImageUrl} alt={'Cover Image'} fit={'cover'} />}
       {!tripCoverImage && (
         <ActionIcon variant={'light'} aria-label={'Trip Details'} style={{ height: '100%' }}>
           <IconPhoto stroke={1.5} />

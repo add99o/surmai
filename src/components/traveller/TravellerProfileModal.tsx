@@ -3,7 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconEdit, IconFile } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 
-import { getAttachmentUrl } from '@src/lib/api/index.ts';
+import { openProtectedFile } from '@src/lib/api/index.ts';
 
 import type { TravellerProfile } from '@src/types/trips.ts';
 
@@ -95,7 +95,14 @@ export const TravellerProfileModal = ({ profile, opened, onClose, onEdit }: Prop
               <Group gap="xs">
                 {profile.attachments.map((file, idx) => (
                   <Tooltip key={idx} label={file}>
-                    <Anchor href={getAttachmentUrl(profile, file)} target="_blank" size="sm">
+                    <Anchor
+                      href="#"
+                      size="sm"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        openProtectedFile(profile, file);
+                      }}
+                    >
                       <Group gap={4}>
                         <IconFile style={{ width: rem(16), height: rem(16) }} />
                         <Text size="xs">{file}</Text>

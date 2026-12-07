@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
 import { useCurrentUser } from '@src/auth/useCurrentUser.ts';
-import { getAttachmentUrl, updateUserAvatar } from '@src/lib/api';
+import { getAvatarUrl, updateUserAvatar } from '@src/lib/api';
 
 export const UserAvatarForm = () => {
   const { user, reloadUser } = useCurrentUser();
@@ -18,7 +18,7 @@ export const UserAvatarForm = () => {
         <Avatar
           name={user?.name}
           color={'initials'}
-          src={user?.avatar && getAttachmentUrl(user, user.avatar)}
+          src={user?.avatar && getAvatarUrl(user, user.avatar)}
           size={isMobile ? 200 : 300}
           radius="md"
         />

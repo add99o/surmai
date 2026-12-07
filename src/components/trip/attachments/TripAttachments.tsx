@@ -4,7 +4,7 @@ import { IconTrash, IconUpload } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 
 import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
-import { deleteAttachment, getAttachmentUrl, uploadAttachments } from '@src/lib/api';
+import { deleteAttachment, uploadAttachments } from '@src/lib/api';
 import { showDeleteNotification, showErrorNotification } from '@src/lib/notifications.tsx';
 
 import type { Attachment, Trip } from '@src/types/trips.ts';
@@ -22,7 +22,6 @@ export const TripAttachments = ({
   const { isMobile } = useSurmaiContext();
 
   const openAttachmentViewer = (attachment: Attachment) => {
-    const url = getAttachmentUrl(attachment, attachment.file);
     openContextModal({
       modal: 'attachmentViewer',
       title: attachment.name,
@@ -31,8 +30,7 @@ export const TripAttachments = ({
       fullScreen: isMobile,
       size: 'auto',
       innerProps: {
-        fileName: attachment.name,
-        attachmentUrl: url,
+        attachment,
       },
     });
   };
