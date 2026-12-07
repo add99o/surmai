@@ -69,6 +69,27 @@ describe('getProtectedFileUrl', () => {
   });
 });
 
+describe('getFileToken', () => {
+  it("doesn't wait on the network when the device is offline", async () => {
+    const onLine = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      await api.getProtectedFileUrl(attachment, attachment.file);
+    } finally {
+      onLine.mockRestore();
+    }
+
+    expect(getToken).not.toHaveBeenCalled();
+    expect(getURL).toHaveBeenCalledWith(attachment, 'ticket_abc.pdf', {});
+  });
+
+  it('gives up on a token request that hangs', async () => {
+    await api.getFileToken();
+
+    const [options] = getToken.mock.calls[0] as unknown as [{ signal: AbortSignal }];
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+  });
+});
+
 describe('getAvatarUrl', () => {
   it('builds a public URL without a token', () => {
     const user = { id: 'u1', avatar: 'me.png' };

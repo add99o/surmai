@@ -14,10 +14,18 @@ import (
 	"github.com/pocketbase/pocketbase/tools/filesystem"
 )
 
-// publicFileFields are the file fields that are deliberately left unprotected.
-var publicFileFields = map[string]bool{
+// fileFields are all the file fields in the schema, and whether each is
+// protected. A new file field has to be added here, after deciding whether it
+// holds private data.
+var fileFields = map[string]bool{
+	"trips.coverImage":               true,
+	"trip_attachments.file":          true,
+	"transportations.attachments":    true,
+	"lodgings.attachments":           true,
+	"activities.attachments":         true,
+	"traveller_profiles.attachments": true,
 	// users can only view their own record, and collaborators need to see each other's avatars
-	"users.avatar": true,
+	"users.avatar": false,
 }
 
 func TestEveryPrivateFileFieldIsProtected(t *testing.T) {
@@ -27,22 +35,27 @@ func TestEveryPrivateFileFieldIsProtected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := 0
+	found := map[string]bool{}
 	for _, collection := range collections {
 		for _, field := range collection.Fields {
 			fileField, ok := field.(*core.FileField)
 			if !ok {
 				continue
 			}
-			found++
 			name := collection.Name + "." + fileField.Name
-			if fileField.Protected == publicFileFields[name] {
-				t.Errorf("%s: protected = %v, want %v", name, fileField.Protected, !publicFileFields[name])
+			found[name] = true
+			want, known := fileFields[name]
+			if !known {
+				t.Errorf("%s: a new file field; decide whether it is private and add it to fileFields", name)
+			} else if fileField.Protected != want {
+				t.Errorf("%s: protected = %v, want %v", name, fileField.Protected, want)
 			}
 		}
 	}
-	if found < 7 {
-		t.Fatalf("found only %d file fields, the schema has changed", found)
+	for name := range fileFields {
+		if !found[name] {
+			t.Errorf("%s: no longer in the schema", name)
+		}
 	}
 }
 

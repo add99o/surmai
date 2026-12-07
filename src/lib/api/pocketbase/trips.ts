@@ -97,6 +97,9 @@ const prefetchFiles = (files: { record: ProtectedFileRecord; fileName: string }[
       .then((url) => fetch(url))
       .then(() => {
         console.log('Attachment ', fileName, ' downloaded');
+      })
+      .catch((error) => {
+        console.warn('Attachment ', fileName, ' could not be downloaded', error);
       });
   });
 };

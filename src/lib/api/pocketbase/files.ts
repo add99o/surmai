@@ -12,6 +12,11 @@ export type FileUrlOptions = { thumb?: string; download?: boolean };
 // for a minute saves a request per image when a page shows many files.
 const TOKEN_REUSE_MS = 60 * 1000;
 
+// The token request is a POST, which the service worker passes straight to the
+// network. On a connection that hangs, give up as soon as the service worker
+// would fall back to its cache for the file itself.
+const TOKEN_TIMEOUT_MS = 3 * 1000;
+
 let cachedToken: { authToken: string; token: Promise<string>; until: number } | undefined;
 
 /** Returns a short-lived token that lets the signed-in user download protected files. */
@@ -22,7 +27,11 @@ export const getFileToken = (): Promise<string> => {
     return cachedToken.token;
   }
 
-  const token = pb.files.getToken();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return Promise.reject(new Error('offline'));
+  }
+
+  const token = pb.files.getToken({ signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS) });
   const entry = { authToken, token, until: now + TOKEN_REUSE_MS };
   cachedToken = entry;
   token.catch(() => {
@@ -38,7 +47,8 @@ export const getFileToken = (): Promise<string> => {
  *
  * Without a connection no token can be requested, so the URL is returned
  * without one: the service worker caches files under their URL without the
- * token and serves the cached copy.
+ * token, and serves a copy it cached earlier, e.g. when the trip was made
+ * available offline. Online, such a URL is refused.
  */
 export const getProtectedFileUrl = async (
   record: ProtectedFileRecord,
@@ -70,7 +80,9 @@ export const openProtectedFile = async (record: ProtectedFileRecord, fileName: s
 
 /** Downloads a protected file under the given name. */
 export const downloadProtectedFile = async (record: ProtectedFileRecord, fileName: string, saveAs: string) => {
-  const url = await getProtectedFileUrl(record, fileName, { download: true });
+  // The download attribute is enough for a file on the same origin. Leaving
+  // out ?download keeps the URL the one the service worker cached offline.
+  const url = await getProtectedFileUrl(record, fileName);
   const link = document.createElement('a');
   link.href = url;
   link.download = saveAs;

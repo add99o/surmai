@@ -27,6 +27,7 @@ func init() {
 	m.Register(func(app core.App) error {
 		return setFileFieldsProtected(app, true)
 	}, func(app core.App) error {
+		// no earlier migration protected any of these fields
 		return setFileFieldsProtected(app, false)
 	})
 }
