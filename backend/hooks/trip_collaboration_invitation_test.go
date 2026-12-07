@@ -4,9 +4,12 @@ import (
 	"backend/testutil"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 )
@@ -219,4 +222,181 @@ func TestOnlyTheRecipientCanAnswerAnInvitation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// invitationScenario has an owner invite the invitee to the owner's trip, next
+// to a victim's trip the invitee has no access to.
+type invitationScenario struct {
+	app        *tests.TestApp
+	client     *testutil.Client
+	owner      *core.Record
+	invitee    *core.Record
+	victim     *core.Record
+	trip       *core.Record
+	victimTrip *core.Record
+	invitation *core.Record
+}
+
+func newInvitationScenario(t *testing.T) *invitationScenario {
+	t.Helper()
+
+	s := &invitationScenario{app: testutil.NewApp(t)}
+	s.owner = testutil.CreateUser(t, s.app, "owner@example.com")
+	s.invitee = testutil.CreateUser(t, s.app, "invitee@example.com")
+	s.victim = testutil.CreateUser(t, s.app, "victim@example.com")
+	s.trip = testutil.CreateTrip(t, s.app, s.owner, nil)
+	s.victimTrip = testutil.CreateTrip(t, s.app, s.victim, map[string]any{"name": "Victim's trip"})
+
+	s.client = testutil.NewClient(t, s.app)
+	if recorder := s.client.Request(http.MethodPost, "/api/collections/invitations/records",
+		inviteBody("invitee@example.com", s.trip.Id), s.owner); recorder.Code != http.StatusOK {
+		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
+	}
+	s.invitation = invitationFor(t, s.app, "invitee@example.com")
+	return s
+}
+
+func (s *invitationScenario) answer(body string) *httptest.ResponseRecorder {
+	return s.client.Request(http.MethodPatch, "/api/collections/invitations/records/"+s.invitation.Id, body, s.invitee)
+}
+
+func (s *invitationScenario) collaborators(t *testing.T, trip *core.Record) []string {
+	t.Helper()
+
+	reloaded, err := s.app.FindRecordById("trips", trip.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reloaded.GetStringSlice("collaborators")
+}
+
+// A recipient may only answer an invitation. Changing which trip, sender or
+// recipient it is for would let them join any trip whose id they know.
+func TestRecipientCannotChangeWhatAnInvitationIsFor(t *testing.T) {
+	cases := map[string]func(s *invitationScenario) string{
+		"the trip": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","trip":%q}`, s.victimTrip.Id)
+		},
+		"the trip and sender": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","trip":%q,"from":%q}`, s.victimTrip.Id, s.victim.Id)
+		},
+		"the sender": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","from":%q}`, s.victim.Id)
+		},
+		"the recipient": func(s *invitationScenario) string {
+			return `{"status":"accepted","recipientEmail":"victim@example.com"}`
+		},
+		"the expiry": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","expiresOn":%q}`, testutil.Ahead(365*24*time.Hour))
+		},
+		"the status to something other than an answer": func(s *invitationScenario) string {
+			return `{"status":"expired"}`
+		},
+		"nothing but the message": func(s *invitationScenario) string {
+			return `{"message":"edited"}`
+		},
+	}
+
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newInvitationScenario(t)
+
+			if recorder := s.answer(body(s)); recorder.Code == http.StatusOK {
+				t.Errorf("status = %d, want the update to be refused", recorder.Code)
+			}
+
+			if got := s.collaborators(t, s.victimTrip); len(got) != 0 {
+				t.Errorf("victim's trip collaborators = %v, want none", got)
+			}
+			if got := s.collaborators(t, s.trip); len(got) != 0 {
+				t.Errorf("trip collaborators = %v, want none", got)
+			}
+
+			stored, err := s.app.FindRecordById("invitations", s.invitation.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, field := range []string{"trip", "from", "recipientEmail", "status", "expiresOn", "message"} {
+				if got, want := stored.GetString(field), s.invitation.GetString(field); got != want {
+					t.Errorf("%s = %q, want it unchanged as %q", field, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Sending the unchanged values along with the answer, as a client that saves
+// the whole record would, is still allowed.
+func TestAcceptingAnInvitationWithItsUnchangedFields(t *testing.T) {
+	s := newInvitationScenario(t)
+
+	body := fmt.Sprintf(`{"status":"accepted","trip":%q,"from":%q,"recipientEmail":"invitee@example.com"}`, s.trip.Id, s.owner.Id)
+	if recorder := s.answer(body); recorder.Code != http.StatusOK {
+		t.Fatalf("accepting returned %d: %s", recorder.Code, testutil.Body(t, recorder))
+	}
+
+	if got := s.collaborators(t, s.trip); len(got) != 1 || got[0] != s.invitee.Id {
+		t.Errorf("collaborators = %v, want [%s]", got, s.invitee.Id)
+	}
+}
+
+// Without an invitation from someone who can edit the trip, a user must not be
+// able to make one up: inviting themselves to their own trip and then pointing
+// the invitation elsewhere.
+func TestCannotRetargetASelfInvitation(t *testing.T) {
+	s := newInvitationScenario(t)
+	ownTrip := testutil.CreateTrip(t, s.app, s.invitee, map[string]any{"name": "Own trip"})
+
+	if recorder := s.client.Request(http.MethodPost, "/api/collections/invitations/records",
+		inviteBody("invitee@example.com", ownTrip.Id), s.invitee); recorder.Code != http.StatusOK {
+		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
+	}
+	self, err := s.app.FindFirstRecordByFilter("invitations", "trip = {:trip}", dbx.Params{"trip": ownTrip.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := s.client.Request(http.MethodPatch, "/api/collections/invitations/records/"+self.Id,
+		fmt.Sprintf(`{"status":"accepted","trip":%q}`, s.victimTrip.Id), s.invitee)
+	if recorder.Code == http.StatusOK {
+		t.Errorf("status = %d, want the update to be refused", recorder.Code)
+	}
+	if got := s.collaborators(t, s.victimTrip); len(got) != 0 {
+		t.Errorf("victim's trip collaborators = %v, want none", got)
+	}
+}
+
+// Once answered or expired, an invitation cannot be answered again.
+func TestOnlyOpenInvitationsCanBeAnswered(t *testing.T) {
+	for _, status := range []string{"rejected", "expired"} {
+		t.Run(status, func(t *testing.T) {
+			s := newInvitationScenario(t)
+			s.invitation.Set("status", status)
+			if err := s.app.Save(s.invitation); err != nil {
+				t.Fatal(err)
+			}
+
+			if recorder := s.answer(`{"status":"accepted"}`); recorder.Code == http.StatusOK {
+				t.Errorf("status = %d, want the update to be refused", recorder.Code)
+			}
+			if got := s.collaborators(t, s.trip); len(got) != 0 {
+				t.Errorf("collaborators = %v, want none", got)
+			}
+		})
+	}
+
+	t.Run("past its expiry", func(t *testing.T) {
+		s := newInvitationScenario(t)
+		s.invitation.Set("expiresOn", testutil.Ago(time.Hour))
+		if err := s.app.Save(s.invitation); err != nil {
+			t.Fatal(err)
+		}
+
+		if recorder := s.answer(`{"status":"accepted"}`); recorder.Code == http.StatusOK {
+			t.Errorf("status = %d, want the update to be refused", recorder.Code)
+		}
+		if got := s.collaborators(t, s.trip); len(got) != 0 {
+			t.Errorf("collaborators = %v, want none", got)
+		}
+	})
 }

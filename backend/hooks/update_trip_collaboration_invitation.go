@@ -13,8 +13,12 @@ func UpdateTripCollaborationInvitation(e *core.RecordRequestEvent) error {
 	}
 
 	record := e.Record
-	recipientEmail := record.GetString("recipientEmail")
-	tripId := record.GetString("trip")
+	// Read who and what the invitation is for from the stored record, not the
+	// request body: the update rule stops these from changing, and the hook
+	// must not depend on that alone to decide which trip the user joins.
+	original := record.Original()
+	recipientEmail := original.GetString("recipientEmail")
+	tripId := original.GetString("trip")
 	authUserEmail := info.Auth.GetString("email")
 
 	if recipientEmail != authUserEmail {
