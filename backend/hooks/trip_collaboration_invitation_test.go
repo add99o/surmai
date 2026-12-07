@@ -277,6 +277,9 @@ func TestRecipientCannotChangeWhatAnInvitationIsFor(t *testing.T) {
 		"the trip": func(s *invitationScenario) string {
 			return fmt.Sprintf(`{"status":"accepted","trip":%q}`, s.victimTrip.Id)
 		},
+		"the trip with a modifier": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","trip+":%q}`, s.victimTrip.Id)
+		},
 		"the trip and sender": func(s *invitationScenario) string {
 			return fmt.Sprintf(`{"status":"accepted","trip":%q,"from":%q}`, s.victimTrip.Id, s.victim.Id)
 		},

@@ -14,7 +14,8 @@ export const listInvitations = (): Promise<Invitation[]> => {
   return pb
     .collection('invitations')
     .getList(1, 50, {
-      filter: `status="open"`,
+      // expired invitations stay open until the hourly cleanup job runs, but can no longer be answered
+      filter: `status="open" && (expiresOn = "" || expiresOn > @now)`,
       sort: '-created',
     })
     .then((result) => result.items as unknown as Invitation[]);
