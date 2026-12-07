@@ -488,10 +488,51 @@ func sendInvitation(t *testing.T, s *invitationScenario, email string) *core.Rec
 		inviteBody(email, s.trip.Id), s.owner); recorder.Code != http.StatusOK {
 		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
 	}
-	invitation, err := s.app.FindFirstRecordByFilter("invitations", "recipientEmail:lower = {:email}",
-		dbx.Params{"email": strings.ToLower(email)})
-	if err != nil {
-		t.Fatal(err)
+	// compare as SQLite does, which only lowercases A to Z
+	invitations, err := s.app.FindAllRecords("invitations",
+		dbx.NewExp("trip = {:trip} and lower(recipientEmail) = lower({:email})",
+			dbx.Params{"trip": s.trip.Id, "email": strings.TrimSpace(email)}))
+	if err != nil || len(invitations) != 1 {
+		t.Fatalf("found %d invitations for %q: %v", len(invitations), email, err)
 	}
-	return invitation
+	return invitations[0]
+}
+
+// An open invitation stored with capitals still counts as a duplicate, and an
+// address with capitals outside A to Z is still visible to its recipient.
+func TestInvitationRecipientEmailCaseEdgeCases(t *testing.T) {
+	t.Run("duplicate of an invitation stored with capitals", func(t *testing.T) {
+		s := newInvitationScenario(t)
+		testutil.CreateRecord(t, s.app, "invitations", map[string]any{
+			"from":           s.owner.Id,
+			"recipientEmail": "Someone@Example.com",
+			"trip":           s.trip.Id,
+			"status":         "open",
+		})
+		sendInvitation(t, s, "someone@example.com")
+
+		count, err := s.app.CountRecords("invitations", dbx.NewExp("trip = {:trip}", dbx.Params{"trip": s.trip.Id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the scenario's own invitation to the invitee, plus the one above
+		if count != 2 {
+			t.Errorf("stored %d invitations for the trip, want 2", count)
+		}
+	})
+
+	t.Run("non-ASCII capitals", func(t *testing.T) {
+		s := newInvitationScenario(t)
+		recipient := testutil.CreateUser(t, s.app, "Élodie@example.com")
+		invitation := sendInvitation(t, s, " Élodie@Example.com ")
+
+		recorder := s.client.Request(http.MethodPatch, "/api/collections/invitations/records/"+invitation.Id,
+			`{"status":"accepted"}`, recipient)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("accepting returned %d: %s", recorder.Code, testutil.Body(t, recorder))
+		}
+		if got := s.collaborators(t, s.trip); len(got) != 1 || got[0] != recipient.Id {
+			t.Errorf("collaborators = %v, want [%s]", got, recipient.Id)
+		}
+	})
 }
