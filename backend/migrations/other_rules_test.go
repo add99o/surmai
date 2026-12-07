@@ -211,6 +211,21 @@ func TestInvitationAccessRules(t *testing.T) {
 		deniedStatus:  notFound,
 	}.run(t, request{name: "view", method: http.MethodGet, url: base + "/" + invitationId})
 
+	// only the recipient may answer it; a superuser skips the rule but is
+	// refused by the hook, as they are not the recipient
+	expectation{
+		allowed:       []actor{stranger},
+		allowedStatus: 200,
+		allowedBody:   []string{`"status":"rejected"`},
+		deniedStatus:  map[actor]int{owner: 404, collaborator: 404, traveller: 404, anonymous: 404, superuser: 400},
+	}.run(t, request{name: "answer", method: http.MethodPatch, url: base + "/" + invitationId, body: `{"status":"rejected"}`})
+
+	// and only answer it: the trip it is for cannot change
+	expectation{
+		deniedStatus: map[actor]int{owner: 404, collaborator: 404, traveller: 404, stranger: 404, anonymous: 404, superuser: 400},
+	}.run(t, request{name: "retarget", method: http.MethodPatch, url: base + "/" + invitationId,
+		body: fmt.Sprintf(`{"status":"accepted","trip":%q}`, strangerTripId)})
+
 	expectation{
 		allowed:       []actor{superuser},
 		allowedStatus: 204,

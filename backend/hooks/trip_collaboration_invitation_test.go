@@ -4,9 +4,12 @@ import (
 	"backend/testutil"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tests"
 )
@@ -219,4 +222,317 @@ func TestOnlyTheRecipientCanAnswerAnInvitation(t *testing.T) {
 			}
 		})
 	}
+}
+
+// invitationScenario has an owner invite the invitee to the owner's trip, next
+// to a victim's trip the invitee has no access to.
+type invitationScenario struct {
+	app        *tests.TestApp
+	client     *testutil.Client
+	owner      *core.Record
+	invitee    *core.Record
+	victim     *core.Record
+	trip       *core.Record
+	victimTrip *core.Record
+	invitation *core.Record
+}
+
+func newInvitationScenario(t *testing.T) *invitationScenario {
+	t.Helper()
+
+	s := &invitationScenario{app: testutil.NewApp(t)}
+	s.owner = testutil.CreateUser(t, s.app, "owner@example.com")
+	s.invitee = testutil.CreateUser(t, s.app, "invitee@example.com")
+	s.victim = testutil.CreateUser(t, s.app, "victim@example.com")
+	s.trip = testutil.CreateTrip(t, s.app, s.owner, nil)
+	s.victimTrip = testutil.CreateTrip(t, s.app, s.victim, map[string]any{"name": "Victim's trip"})
+
+	s.client = testutil.NewClient(t, s.app)
+	if recorder := s.client.Request(http.MethodPost, "/api/collections/invitations/records",
+		inviteBody("invitee@example.com", s.trip.Id), s.owner); recorder.Code != http.StatusOK {
+		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
+	}
+	s.invitation = invitationFor(t, s.app, "invitee@example.com")
+	return s
+}
+
+func (s *invitationScenario) answer(body string) *httptest.ResponseRecorder {
+	return s.client.Request(http.MethodPatch, "/api/collections/invitations/records/"+s.invitation.Id, body, s.invitee)
+}
+
+func (s *invitationScenario) collaborators(t *testing.T, trip *core.Record) []string {
+	t.Helper()
+
+	reloaded, err := s.app.FindRecordById("trips", trip.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return reloaded.GetStringSlice("collaborators")
+}
+
+// A recipient may only answer an invitation. Changing which trip, sender or
+// recipient it is for would let them join any trip whose id they know.
+func TestRecipientCannotChangeWhatAnInvitationIsFor(t *testing.T) {
+	cases := map[string]func(s *invitationScenario) string{
+		"the trip": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","trip":%q}`, s.victimTrip.Id)
+		},
+		"the trip with a modifier": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","trip+":%q}`, s.victimTrip.Id)
+		},
+		"the trip and sender": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","trip":%q,"from":%q}`, s.victimTrip.Id, s.victim.Id)
+		},
+		"the sender": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","from":%q}`, s.victim.Id)
+		},
+		"the recipient": func(s *invitationScenario) string {
+			return `{"status":"accepted","recipientEmail":"victim@example.com"}`
+		},
+		"the expiry": func(s *invitationScenario) string {
+			return fmt.Sprintf(`{"status":"accepted","expiresOn":%q}`, testutil.Ahead(365*24*time.Hour))
+		},
+		"the status to something other than an answer": func(s *invitationScenario) string {
+			return `{"status":"expired"}`
+		},
+		"nothing but the message": func(s *invitationScenario) string {
+			return `{"message":"edited"}`
+		},
+	}
+
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			s := newInvitationScenario(t)
+
+			if recorder := s.answer(body(s)); recorder.Code == http.StatusOK {
+				t.Errorf("status = %d, want the update to be refused", recorder.Code)
+			}
+
+			if got := s.collaborators(t, s.victimTrip); len(got) != 0 {
+				t.Errorf("victim's trip collaborators = %v, want none", got)
+			}
+			if got := s.collaborators(t, s.trip); len(got) != 0 {
+				t.Errorf("trip collaborators = %v, want none", got)
+			}
+
+			stored, err := s.app.FindRecordById("invitations", s.invitation.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, field := range []string{"trip", "from", "recipientEmail", "status", "expiresOn", "message"} {
+				if got, want := stored.GetString(field), s.invitation.GetString(field); got != want {
+					t.Errorf("%s = %q, want it unchanged as %q", field, got, want)
+				}
+			}
+		})
+	}
+}
+
+// Sending the unchanged values along with the answer, as a client that saves
+// the whole record would, is still allowed.
+func TestAcceptingAnInvitationWithItsUnchangedFields(t *testing.T) {
+	s := newInvitationScenario(t)
+
+	body := fmt.Sprintf(`{"status":"accepted","trip":%q,"from":%q,"recipientEmail":"invitee@example.com"}`, s.trip.Id, s.owner.Id)
+	if recorder := s.answer(body); recorder.Code != http.StatusOK {
+		t.Fatalf("accepting returned %d: %s", recorder.Code, testutil.Body(t, recorder))
+	}
+
+	if got := s.collaborators(t, s.trip); len(got) != 1 || got[0] != s.invitee.Id {
+		t.Errorf("collaborators = %v, want [%s]", got, s.invitee.Id)
+	}
+}
+
+// Without an invitation from someone who can edit the trip, a user must not be
+// able to make one up: inviting themselves to their own trip and then pointing
+// the invitation elsewhere.
+func TestCannotRetargetASelfInvitation(t *testing.T) {
+	s := newInvitationScenario(t)
+	ownTrip := testutil.CreateTrip(t, s.app, s.invitee, map[string]any{"name": "Own trip"})
+
+	if recorder := s.client.Request(http.MethodPost, "/api/collections/invitations/records",
+		inviteBody("invitee@example.com", ownTrip.Id), s.invitee); recorder.Code != http.StatusOK {
+		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
+	}
+	self, err := s.app.FindFirstRecordByFilter("invitations", "trip = {:trip}", dbx.Params{"trip": ownTrip.Id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	recorder := s.client.Request(http.MethodPatch, "/api/collections/invitations/records/"+self.Id,
+		fmt.Sprintf(`{"status":"accepted","trip":%q}`, s.victimTrip.Id), s.invitee)
+	if recorder.Code == http.StatusOK {
+		t.Errorf("status = %d, want the update to be refused", recorder.Code)
+	}
+	if got := s.collaborators(t, s.victimTrip); len(got) != 0 {
+		t.Errorf("victim's trip collaborators = %v, want none", got)
+	}
+}
+
+// Once answered or expired, an invitation cannot be answered again.
+func TestOnlyOpenInvitationsCanBeAnswered(t *testing.T) {
+	for _, status := range []string{"rejected", "expired"} {
+		t.Run(status, func(t *testing.T) {
+			s := newInvitationScenario(t)
+			s.invitation.Set("status", status)
+			if err := s.app.Save(s.invitation); err != nil {
+				t.Fatal(err)
+			}
+
+			if recorder := s.answer(`{"status":"accepted"}`); recorder.Code == http.StatusOK {
+				t.Errorf("status = %d, want the update to be refused", recorder.Code)
+			}
+			if got := s.collaborators(t, s.trip); len(got) != 0 {
+				t.Errorf("collaborators = %v, want none", got)
+			}
+		})
+	}
+
+	t.Run("past its expiry", func(t *testing.T) {
+		s := newInvitationScenario(t)
+		s.invitation.Set("expiresOn", testutil.Ago(time.Hour))
+		if err := s.app.Save(s.invitation); err != nil {
+			t.Fatal(err)
+		}
+
+		if recorder := s.answer(`{"status":"accepted"}`); recorder.Code == http.StatusOK {
+			t.Errorf("status = %d, want the update to be refused", recorder.Code)
+		}
+		if got := s.collaborators(t, s.trip); len(got) != 0 {
+			t.Errorf("collaborators = %v, want none", got)
+		}
+	})
+}
+
+// Email addresses are matched without regard to case, the way the API rules
+// already compared them, so a user whose account email has capitals can still
+// see and answer their invitations.
+func TestInvitationRecipientEmailIgnoresCase(t *testing.T) {
+	const stored = "Mixed.Case@Example.com"
+
+	answers := map[string]struct {
+		body          string
+		collaborators int
+	}{
+		"accept": {`{"status":"accepted"}`, 1},
+		"reject": {`{"status":"rejected"}`, 0},
+	}
+
+	// how the invitation's recipient was written when it was sent
+	invitations := map[string]func(t *testing.T, s *invitationScenario) *core.Record{
+		"sent in lower case, as the UI does": func(t *testing.T, s *invitationScenario) *core.Record {
+			return sendInvitation(t, s, "mixed.case@example.com")
+		},
+		"sent with other capitals through the API": func(t *testing.T, s *invitationScenario) *core.Record {
+			invitation := sendInvitation(t, s, "MIXED.case@EXAMPLE.COM")
+			if got := invitation.GetString("recipientEmail"); got != "mixed.case@example.com" {
+				t.Errorf("stored recipientEmail = %q, want it in lower case", got)
+			}
+			return invitation
+		},
+		"stored with capitals before they were normalised": func(t *testing.T, s *invitationScenario) *core.Record {
+			return testutil.CreateRecord(t, s.app, "invitations", map[string]any{
+				"from":           s.owner.Id,
+				"recipientEmail": "MIXED.CASE@example.com",
+				"trip":           s.trip.Id,
+				"status":         "open",
+			})
+		},
+	}
+
+	for sentName, send := range invitations {
+		for answerName, answer := range answers {
+			t.Run(sentName+"/"+answerName, func(t *testing.T) {
+				s := newInvitationScenario(t)
+				recipient := testutil.CreateUser(t, s.app, stored)
+				if got := recipient.Email(); got != stored {
+					t.Fatalf("account email stored as %q, want %q", got, stored)
+				}
+				other := testutil.CreateUser(t, s.app, "other@example.com")
+				invitation := send(t, s)
+				url := "/api/collections/invitations/records/" + invitation.Id
+
+				// someone else can neither see nor answer it
+				if recorder := s.client.Request(http.MethodGet, url, "", other); recorder.Code != http.StatusNotFound {
+					t.Errorf("another user viewing got %d, want 404", recorder.Code)
+				}
+				if recorder := s.client.Request(http.MethodPatch, url, `{"status":"accepted"}`, other); recorder.Code == http.StatusOK {
+					t.Errorf("another user answering got %d, want it refused", recorder.Code)
+				}
+
+				list := s.client.Request(http.MethodGet, "/api/collections/invitations/records?filter="+
+					"(id='"+invitation.Id+"')", "", recipient)
+				if body := testutil.Body(t, list); !strings.Contains(body, `"totalItems":1`) {
+					t.Errorf("recipient's list = %s, want the invitation", body)
+				}
+
+				recorder := s.client.Request(http.MethodPatch, url, answer.body, recipient)
+				if recorder.Code != http.StatusOK {
+					t.Fatalf("answering returned %d: %s", recorder.Code, testutil.Body(t, recorder))
+				}
+
+				got := s.collaborators(t, s.trip)
+				if len(got) != answer.collaborators || (answer.collaborators == 1 && got[0] != recipient.Id) {
+					t.Errorf("collaborators = %v, want %d (the recipient %s)", got, answer.collaborators, recipient.Id)
+				}
+			})
+		}
+	}
+}
+
+// sendInvitation has the scenario's owner invite email to their trip through the API.
+func sendInvitation(t *testing.T, s *invitationScenario, email string) *core.Record {
+	t.Helper()
+
+	if recorder := s.client.Request(http.MethodPost, "/api/collections/invitations/records",
+		inviteBody(email, s.trip.Id), s.owner); recorder.Code != http.StatusOK {
+		t.Fatalf("could not create the invitation: %s", testutil.Body(t, recorder))
+	}
+	// compare as SQLite does, which only lowercases A to Z
+	invitations, err := s.app.FindAllRecords("invitations",
+		dbx.NewExp("trip = {:trip} and lower(recipientEmail) = lower({:email})",
+			dbx.Params{"trip": s.trip.Id, "email": strings.TrimSpace(email)}))
+	if err != nil || len(invitations) != 1 {
+		t.Fatalf("found %d invitations for %q: %v", len(invitations), email, err)
+	}
+	return invitations[0]
+}
+
+// An open invitation stored with capitals still counts as a duplicate, and an
+// address with capitals outside A to Z is still visible to its recipient.
+func TestInvitationRecipientEmailCaseEdgeCases(t *testing.T) {
+	t.Run("duplicate of an invitation stored with capitals", func(t *testing.T) {
+		s := newInvitationScenario(t)
+		testutil.CreateRecord(t, s.app, "invitations", map[string]any{
+			"from":           s.owner.Id,
+			"recipientEmail": "Someone@Example.com",
+			"trip":           s.trip.Id,
+			"status":         "open",
+		})
+		sendInvitation(t, s, "someone@example.com")
+
+		count, err := s.app.CountRecords("invitations", dbx.NewExp("trip = {:trip}", dbx.Params{"trip": s.trip.Id}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// the scenario's own invitation to the invitee, plus the one above
+		if count != 2 {
+			t.Errorf("stored %d invitations for the trip, want 2", count)
+		}
+	})
+
+	t.Run("non-ASCII capitals", func(t *testing.T) {
+		s := newInvitationScenario(t)
+		recipient := testutil.CreateUser(t, s.app, "Élodie@example.com")
+		invitation := sendInvitation(t, s, " Élodie@Example.com ")
+
+		recorder := s.client.Request(http.MethodPatch, "/api/collections/invitations/records/"+invitation.Id,
+			`{"status":"accepted"}`, recipient)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("accepting returned %d: %s", recorder.Code, testutil.Body(t, recorder))
+		}
+		if got := s.collaborators(t, s.trip); len(got) != 1 || got[0] != recipient.Id {
+			t.Errorf("collaborators = %v, want [%s]", got, recipient.Id)
+		}
+	})
 }
