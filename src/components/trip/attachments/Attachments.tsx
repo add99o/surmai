@@ -11,7 +11,6 @@ import {
 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 
-import { getAttachmentUrl } from '@src/lib/api';
 import { showDeleteNotification } from '@src/lib/notifications.tsx';
 
 import type { Attachment } from '@src/types/trips.ts';
@@ -99,7 +98,6 @@ export const Attachments = ({
                   size={'sm'}
                   onClick={(event) => {
                     event.preventDefault();
-                    const url = getAttachmentUrl(entry, entry.file);
                     openContextModal({
                       modal: 'attachmentViewer',
                       title: entry.name,
@@ -108,8 +106,7 @@ export const Attachments = ({
                       fullScreen: isMobile,
                       size: 'auto',
                       innerProps: {
-                        fileName: entry.name,
-                        attachmentUrl: url,
+                        attachment: entry,
                       },
                     });
                   }}

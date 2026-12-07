@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 
 import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
 import { formatCost } from '@src/components/trip/expenses/helper.ts';
-import { getAttachmentUrl } from '@src/lib/api';
 
 import type { Attachment, ConvertedExpense } from '@src/types/trips.ts';
 
@@ -25,7 +24,6 @@ export const ExpenseCard = ({
   const { isMobile } = useSurmaiContext();
 
   const openAttachmentViewer = (attachment: Attachment) => {
-    const url = getAttachmentUrl(attachment, attachment.file);
     openContextModal({
       modal: 'attachmentViewer',
       title: attachment.name,
@@ -34,8 +32,7 @@ export const ExpenseCard = ({
       fullScreen: isMobile,
       size: 'auto',
       innerProps: {
-        fileName: attachment.name,
-        attachmentUrl: url,
+        attachment,
       },
     });
   };

@@ -86,6 +86,23 @@ export default defineConfig(({ mode }) => {
                 cacheableResponse: {
                   statuses: [0, 200],
                 },
+                plugins: [
+                  {
+                    // Protected files are requested with a short-lived file
+                    // token. Cache them under their URL without it, so that a
+                    // file stays available offline, where no token can be had.
+                    // The app is always served from the root of its origin,
+                    // like the API (see pocketBaseUrl).
+                    cacheKeyWillBeUsed: async ({ request }) => {
+                      const url = new URL(request.url);
+                      if (!url.pathname.startsWith('/api/files/') || !url.searchParams.has('token')) {
+                        return request;
+                      }
+                      url.searchParams.delete('token');
+                      return url.href;
+                    },
+                  },
+                ],
               },
             },
           ],

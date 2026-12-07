@@ -2,22 +2,15 @@ import dayjs from 'dayjs';
 
 import { listActivities } from '@src/lib/api/pocketbase/activities.ts';
 import { getTripAttachments } from '@src/lib/api/pocketbase/attachments.ts';
+import { getProtectedFileUrl } from '@src/lib/api/pocketbase/files.ts';
 import { listLodgings } from '@src/lib/api/pocketbase/lodgings.ts';
 import { pb } from '@src/lib/api/pocketbase/pocketbase.ts';
 import { listTransportations } from '@src/lib/api/pocketbase/transportations.ts';
 import { startDateInYearFilter } from '@src/lib/time.ts';
 
+import type { ProtectedFileRecord } from '@src/lib/api/pocketbase/files.ts';
 import type { User } from '@src/types/auth.ts';
-import type {
-  Activity,
-  Attachment,
-  Collaborator,
-  Lodging,
-  NewTrip,
-  Transportation,
-  TravellerProfile,
-  Trip,
-} from '@src/types/trips.ts';
+import type { Activity, Collaborator, Lodging, NewTrip, Transportation, Trip } from '@src/types/trips.ts';
 
 const trips = pb.collection('trips');
 
@@ -73,14 +66,6 @@ export const deleteTrip = (tripId: string) => {
   return trips.delete(tripId);
 };
 
-export const getAttachmentUrl = (
-  record: Trip | Transportation | Lodging | Activity | User | Attachment | TravellerProfile,
-  fileName: string,
-  options?: { [key: string]: string }
-) => {
-  return pb.files.getURL(record, fileName, options);
-};
-
 export const uploadTripCoverImage = (tripId: string, coverImage: File | Blob) => {
   const formData = new FormData();
   formData.append('coverImage', coverImage);
@@ -105,57 +90,48 @@ export const saveTripNotes = (tripId: string, notes: string): Promise<Trip> => {
   });
 };
 
+// Downloads the trip's files so that the service worker caches them for offline use.
+const prefetchFiles = (files: { record: ProtectedFileRecord; fileName: string }[]) => {
+  files.forEach(({ record, fileName }) => {
+    getProtectedFileUrl(record, fileName)
+      .then((url) => fetch(url))
+      .then(() => {
+        console.log('Attachment ', fileName, ' downloaded');
+      })
+      .catch((error) => {
+        console.warn('Attachment ', fileName, ' could not be downloaded', error);
+      });
+  });
+};
+
+const legacyAttachments = (records: (Transportation | Lodging | Activity)[]) =>
+  records.flatMap((record) => (record.attachments || []).map((fileName) => ({ record, fileName })));
+
 export const loadEverything = (tripId: string) => {
   return getTrip(tripId)
     .then(() => {
       return getTripAttachments(tripId);
     })
     .then((attachments) => {
-      attachments.forEach((attachment) => {
-        const attachmentUrl = getAttachmentUrl(attachment, attachment.file);
-        fetch(attachmentUrl).then(() => {
-          console.log('Attachment ', attachment, ' downloaded');
-        });
-      });
+      prefetchFiles(attachments.map((attachment) => ({ record: attachment, fileName: attachment.file })));
     })
     .then(() => {
       return listTransportations(tripId);
     })
     .then((transportations) => {
-      transportations.forEach((tr) => {
-        tr.attachments?.forEach((attachment) => {
-          const attachmentUrl = getAttachmentUrl(tr, attachment);
-          fetch(attachmentUrl).then(() => {
-            console.log('Attachment ', attachment, ' downloaded');
-          });
-        });
-      });
+      prefetchFiles(legacyAttachments(transportations));
     })
     .then(() => {
       return listLodgings(tripId);
     })
     .then((lodgings) => {
-      lodgings.forEach((l) => {
-        l.attachments?.forEach((attachment) => {
-          const attachmentUrl = getAttachmentUrl(l, attachment);
-          fetch(attachmentUrl).then(() => {
-            console.log('Attachment ', attachment, ' downloaded');
-          });
-        });
-      });
+      prefetchFiles(legacyAttachments(lodgings));
     })
     .then(() => {
       return listActivities(tripId);
     })
     .then((activities) => {
-      activities.forEach((l) => {
-        l.attachments?.forEach((attachment) => {
-          const attachmentUrl = getAttachmentUrl(l, attachment);
-          fetch(attachmentUrl).then(() => {
-            console.log('Attachment ', attachment, ' downloaded');
-          });
-        });
-      });
+      prefetchFiles(legacyAttachments(activities));
     });
 };
 

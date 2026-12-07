@@ -19,7 +19,6 @@ export {
   getTrip,
   listCollaborators,
   createTrip,
-  getAttachmentUrl,
   updateTrip,
   uploadTripCoverImage,
   deleteTrip,
@@ -101,6 +100,13 @@ export {
   listLodgingsByYear,
   deleteLodgingAttachments,
 } from '@src/lib/api/pocketbase/lodgings.ts';
+
+export {
+  getProtectedFileUrl,
+  openProtectedFile,
+  downloadProtectedFile,
+  getAvatarUrl,
+} from '@src/lib/api/pocketbase/files.ts';
 
 export { getTripAttachments, deleteAttachment, uploadAttachments, getHtmlFile } from '@src/lib/api/pocketbase/attachments.ts';
 

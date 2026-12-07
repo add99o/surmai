@@ -4,16 +4,20 @@ import { IconDownload } from '@tabler/icons-react';
 import { HtmlViewer } from '@src/components/trip/attachments/HtmlViewer.tsx';
 import { ImageViewer } from '@src/components/trip/attachments/ImageViewer.tsx';
 import { PDFViewer } from '@src/components/trip/attachments/PDFViewer.tsx';
+import { downloadProtectedFile } from '@src/lib/api';
+import { useProtectedFileUrl } from '@src/lib/hooks/useProtectedFileUrl.ts';
 
 import type { ContextModalProps } from '@mantine/modals';
+import type { Attachment } from '@src/types/trips.ts';
 
 export const AttachmentViewer = ({
   innerProps,
 }: ContextModalProps<{
-  fileName: string;
-  attachmentUrl: string;
+  attachment: Attachment;
 }>) => {
-  const { fileName, attachmentUrl } = innerProps;
+  const { attachment } = innerProps;
+  const fileName = attachment.name;
+  const attachmentUrl = useProtectedFileUrl(attachment, attachment.file);
 
   const extension = fileName.split('.').pop()?.toLowerCase();
   const isPdf = extension === 'pdf';
@@ -23,10 +27,9 @@ export const AttachmentViewer = ({
     <Container>
       <Group>
         <Button
-          component={'a'}
-          href={`${attachmentUrl}?download=1`}
           w={'auto'}
-          download={fileName}
+          // the file token in the viewer's URL may have expired by now
+          onClick={() => downloadProtectedFile(attachment, attachment.file, fileName)}
           rightSection={<IconDownload size={14} />}
         >
           Download
@@ -35,9 +38,9 @@ export const AttachmentViewer = ({
       <Space h="md" />
       <Group>
         {' '}
-        {isPdf && <PDFViewer documentUrl={attachmentUrl} />}
-        {isImage && <ImageViewer imageUrl={attachmentUrl} imageName={fileName} />}
-        {isHtml && <HtmlViewer url={attachmentUrl} />}
+        {attachmentUrl && isPdf && <PDFViewer documentUrl={attachmentUrl} />}
+        {attachmentUrl && isImage && <ImageViewer imageUrl={attachmentUrl} imageName={fileName} />}
+        {attachmentUrl && isHtml && <HtmlViewer url={attachmentUrl} />}
         {!(isPdf || isImage) && <div> Unable to render this file</div>}
       </Group>
     </Container>

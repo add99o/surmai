@@ -22,7 +22,7 @@ import { useTranslation } from 'react-i18next';
 import { useSurmaiContext } from '@src/app/useSurmaiContext.ts';
 import { useCurrentUser } from '@src/auth/useCurrentUser.ts';
 import { ChangeUserPasswordForm } from '@src/components/settings/ChangeUserPasswordForm.tsx';
-import { deleteUserAdminAction, getAttachmentUrl, listAllUsers } from '@src/lib/api';
+import { deleteUserAdminAction, getAvatarUrl, listAllUsers } from '@src/lib/api';
 import { showDeleteNotification } from '@src/lib/notifications.tsx';
 
 import type { User } from '@src/types/auth.ts';
@@ -52,12 +52,7 @@ export const UserList = () => {
       <Table.Tr key={item.id}>
         <Table.Td>
           <Group gap="sm">
-            <Avatar
-              size={26}
-              src={item.avatar ? getAttachmentUrl(item, item.avatar) : ''}
-              name={item.name}
-              radius={26}
-            />
+            <Avatar size={26} src={item.avatar ? getAvatarUrl(item, item.avatar) : ''} name={item.name} radius={26} />
             <Text fw={500}>{item.name}</Text>
             {currentUser?.email === item.email && (
               <Text c={'dimmed'} size={'sm'}>

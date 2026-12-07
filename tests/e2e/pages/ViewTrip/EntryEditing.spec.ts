@@ -188,6 +188,37 @@ test.describe('Attachments', () => {
 
     await expect(page.getByText('No attachments yet')).toBeVisible();
   });
+
+  test('shows an attachment, which is only served with a file token', async ({ page, user, createTrip, signIn }) => {
+    const png = {
+      name: 'boarding-pass.png',
+      mimeType: 'image/png',
+      // a 1x1 pixel
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      ),
+    };
+    const trip = await createTrip();
+    await signIn(page, user);
+    await page.goto(`/trips/${trip.id}`);
+    await new ViewTripPage(page).switchToTab('Attachments');
+
+    await page.locator('input[type="file"]').setInputFiles(png);
+    await page.getByText(png.name).click();
+
+    const image = page.getByRole('dialog').getByRole('img', { name: png.name });
+    await expect(image).toBeVisible();
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1);
+
+    const src = new URL((await image.getAttribute('src')) as string, page.url());
+    expect(src.pathname).toContain('/api/files/');
+    expect(src.searchParams.get('token')).toBeTruthy();
+    expect((await page.request.get(src.href)).status()).toBe(200);
+
+    src.searchParams.delete('token');
+    expect((await page.request.get(src.href)).status()).toBe(404);
+  });
 });
 
 test.describe('Notes', () => {

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 
 import { useCurrentUser } from '@src/auth/useCurrentUser.ts';
-import { getAttachmentUrl, logoutCurrentUser } from '@src/lib/api';
+import { getAvatarUrl, logoutCurrentUser } from '@src/lib/api';
 
 export function UserButton() {
   const [, setUserMenuOpened] = useState(false);
@@ -27,7 +27,7 @@ export function UserButton() {
               radius="xl"
               alt={user?.name}
               name={user?.name}
-              src={user?.avatar && getAttachmentUrl(user, user.avatar)}
+              src={user?.avatar && getAvatarUrl(user, user.avatar)}
               style={{ background: 'white' }}
             />
           </Group>
