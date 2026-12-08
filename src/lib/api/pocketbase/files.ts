@@ -46,9 +46,9 @@ export const getFileToken = (): Promise<string> => {
  * Builds the URL of a protected file, with a file token for the signed-in user.
  *
  * Without a connection no token can be requested, so the URL is returned
- * without one: the service worker caches files under their URL without the
- * token, and serves a copy it cached earlier, e.g. when the trip was made
- * available offline. Online, such a URL is refused.
+ * without one: files of trips saved on the device are kept under their URL
+ * without the token (see offline/sync.ts), and the service worker serves that
+ * copy whether or not a token is given. Online, such a URL is refused.
  */
 export const getProtectedFileUrl = async (
   record: ProtectedFileRecord,

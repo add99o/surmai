@@ -2,6 +2,8 @@ export {
   authWithUsernameAndPassword,
   currentUser,
   logoutCurrentUser,
+  isSessionRejected,
+  endSession,
   createUserWithPassword,
   isAdmin,
   getUserByEmail,
@@ -12,6 +14,7 @@ export {
   listAuthMethods,
   startOAuthFlow,
   sendResetPasswordRequest,
+  requestEmailVerification,
   watchUserChanges,
 } from '@src/lib/api/pocketbase/auth.ts';
 
@@ -24,7 +27,6 @@ export {
   deleteTrip,
   addCollaborators,
   deleteCollaborator,
-  loadEverything,
   exportTripData,
   importTripData,
   listUpcomingTrips,
@@ -71,6 +73,7 @@ export {
   areSignupsEnabled,
   disableUserSignups,
   enableUserSignups,
+  setEmailVerificationRequired,
   disablePasswordAuth,
   enablePasswordAuth,
   disableOAuth2Provider,
