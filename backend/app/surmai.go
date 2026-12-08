@@ -39,6 +39,7 @@ func (surmai *SurmaiApp) RegisterRoutes(app core.App) {
 		adminRoutes := se.Router.Group("/api/surmai/settings")
 		adminRoutes.Bind(apis.RequireSuperuserAuth())
 		adminRoutes.POST("/invite-user", R.CreateAccountInvitation)
+		adminRoutes.POST("/email-verification", R.SetEmailVerification)
 		adminRoutes.POST("/datasets", func(e *core.RequestEvent) error {
 			return R.LoadDataset(e, surmai.TimezoneFinder)
 		})
@@ -135,6 +136,8 @@ func (surmai *SurmaiApp) RegisterEventHooks(app core.App) {
 
 	app.OnRecordCreate("users").BindFunc(hooks.AssignTravellerProfileOnUserCreate)
 	app.OnRecordCreate("users").BindFunc(hooks.CreateNotificationsForNewUser)
+	app.OnRecordUpdate("users").BindFunc(hooks.AssignTravellerProfileOnUserVerified)
+	app.OnCollectionAfterUpdateSuccess("users").BindFunc(hooks.VerifySuperuserAccounts)
 
 	app.OnRecordCreate("announcements").BindFunc(hooks.CreateNotificationsForAnnouncement)
 

@@ -8,14 +8,6 @@ import { configDefaults } from 'vitest/config';
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-  // @ts-expect-error types
-  const routeMatchCallback: RouteMatchCallback = ({ request }) => {
-    if (request?.url.includes('realtime')) {
-      return false;
-    }
-
-    return request?.url.includes('api') || request?.url.includes('pdf.worker');
-  };
   return {
     plugins: [
       react(),
@@ -69,40 +61,25 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 4194304,
+          // The app has to start without a server, which takes the
+          // translations and the PDF worker as well as the code
+          globPatterns: ['**/*.{js,mjs,css,html,json,png,svg,ico,webmanifest}'],
           // Don't return index.html for any API calls
           navigateFallbackDenylist: [/^\/api/],
 
+          // API responses are not cached here, the app keeps its own copy of
+          // trips. Files it has saved are served from that copy.
           runtimeCaching: [
             {
-              urlPattern: routeMatchCallback,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'surmai-cache',
-                networkTimeoutSeconds: 3,
-                expiration: {
-                  maxEntries: 100,
-                  maxAgeSeconds: 60 * 60 * 24 * 365, // <== 365 days
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-                plugins: [
-                  {
-                    // Protected files are requested with a short-lived file
-                    // token. Cache them under their URL without it, so that a
-                    // file stays available offline, where no token can be had.
-                    // The app is always served from the root of its origin,
-                    // like the API (see pocketBaseUrl).
-                    cacheKeyWillBeUsed: async ({ request }) => {
-                      const url = new URL(request.url);
-                      if (!url.pathname.startsWith('/api/files/') || !url.searchParams.has('token')) {
-                        return request;
-                      }
-                      url.searchParams.delete('token');
-                      return url.href;
-                    },
-                  },
-                ],
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/files/'),
+              handler: async ({ request }) => {
+                const url = new URL(request.url);
+                url.searchParams.delete('download');
+                // Protected files are requested with a short-lived file token,
+                // and saved under their URL without one
+                url.searchParams.delete('token');
+                const cache = await caches.open('surmai-files');
+                return (await cache.match(url.href, { ignoreVary: true })) || fetch(request);
               },
             },
           ],
