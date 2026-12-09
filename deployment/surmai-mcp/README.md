@@ -44,8 +44,7 @@ remove the old ones after verification.
 
 The token and the runtime key are part of the containers' environment, so anything
 that prints container configuration will show them, including the logs some
-auto-updaters keep. The example excludes `tunnel-client` from Dockhand updates. If
-that matters for `surmai` too, exclude it as well, and rotate after any exposure.
+auto-updaters keep. Rotate them after any exposure.
 
 ## Cutover
 

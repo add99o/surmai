@@ -11,9 +11,6 @@ services:
 
   tunnel-client:
     image: ghcr.io/openai/tunnel-client:v0.0.22
-    labels:
-      # Keeps Dockhand from recreating it and logging its environment.
-      dockhand.update: "false"
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
